@@ -1,0 +1,20 @@
+# 載せる物だけを許す
+*
+!.gitignore
+!.nojekyll
+!index.html
+!game.js
+!engine.js
+!map.js
+!draw.js
+!room.js
+!words.js
+!talk.js
+!hai.js
+!bgm.js
+!hanabi.js
+!moji.woff
+!OFL.txt
+!icon.png
+!ver.txt
+!app.webmanifest

@@ -1,0 +1,411 @@
+// あおりんご てつたびナイト — 画面と操作
+// 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
+(() => {
+'use strict';
+const VER = 1, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? '/api' : API_WEB;
+const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
+const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const btn = (cls, text, f) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', () => { snd.tap(); f(b); }); return b; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, u) => a + (b - a) * u, now = () => performance.now();
+const money = v => fmt(v).replace(/円$/, '');
+
+// ---------- 端末に残すもの ----------
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 保存できなくても遊べる */ } };
+const newId = () => { const a = new Uint32Array(2); crypto.getRandomValues(a); return a[0].toString(36) + a[1].toString(36); };
+const NARABI = [0, 1, 3, 4, 2, 5, 6];   // キャラ選びで並べる順（番号そのものは保存と通信に使うので変えない）
+const P = Object.assign({ id: newId(), name: '', char: 0, bgm: true, se: true, fast: false, full: true, years: 1, level: 1 }, load('aosu_me', {}));
+if (DEV) { const q = new URLSearchParams(location.search); if (q.get('id')) { P.id = q.get('id'); P.name = q.get('id'); P.char = +(q.get('char') || 0); P.test = true; P.full = false; } }   // 手元の確認：1台で何人分もまねる
+if (!P.name) { try { P.name = (localStorage.getItem('aoringo_name_v1') || '').trim().slice(0, 8); } catch (e) { /* なし */ } }
+const save = () => { if (!P.test) store('aosu_me', P); }; save();
+const SOLO = P.test ? 'aosu_solo_' + P.id : 'aosu_solo';
+
+// ---------- 音 ----------
+let ac = null;
+function audio() { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); AOBGM.start(ac); AOBGM.on(P.bgm); } catch (e) { return; } } if (ac.state === 'suspended') ac.resume(); }
+addEventListener('pointerdown', audio, true);
+let mixer = null; function bus() { if (!mixer) { mixer = ac.createDynamicsCompressor(); mixer.threshold.value = -14; mixer.ratio.value = 6; mixer.connect(ac.destination); } return mixer; }
+function tone(f, d, v, delay = 0, type = 'sine', to = f) { if (!ac || !P.se || document.hidden) return; const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (to !== f) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(bus()); o.start(t); o.stop(t + d + 0.03); }
+const hz = n => 440 * Math.pow(2, (n - 69) / 12), seq = (l, d, v, type) => l.forEach((n, i) => tone(hz(n), 0.3, v, i * d, type || 'triangle'));
+const snd = {
+  tap: () => tone(1500, 0.04, 0.06, 0, 'triangle', 900), dice: () => { for (let i = 0; i < 8; i++) tone(400 + (i * 137) % 500, 0.05, 0.08, i * 0.08, 'square', 200); }, stop: () => seq([76, 83], 0.07, 0.12),
+  step: i => tone(hz(72 + [0, 4, 7, 12][i % 4]), 0.08, 0.07, 0, 'triangle'), whistle: () => { tone(hz(81), 0.45, 0.07, 0, 'square'); tone(hz(85), 0.45, 0.05, 0.02, 'square'); },
+  plus: () => seq([72, 76, 79, 84], 0.07, 0.1), minus: () => seq([64, 60, 55], 0.13, 0.11), card: () => seq([79, 84, 91], 0.08, 0.09), buy: () => { seq([84, 88], 0.06, 0.1); tone(hz(48), 0.25, 0.1, 0.05, 'triangle'); },
+  tanuki: () => { [55, 58, 54, 61, 55].forEach((n, i) => tone(hz(n), 0.22, 0.12, i * 0.16, 'triangle', hz(n - 3))); }, win: () => seq([72, 76, 79, 84, 79, 84, 88, 91], 0.09, 0.12), news: () => seq([79, 79, 86], 0.11, 0.09), fly: () => tone(300, 1.0, 0.07, 0, 'sine', 1600), turn: () => { tone(880, 0.12, 0.05); tone(1318, 0.18, 0.05, 0.09); },
+  up: () => tone(700, 0.6, 0.016, 0, 'sine', 1900), bang: (r, k) => { tone(135, 0.55, clamp(r * 0.55, 0.08, 0.24), 0, 'triangle', 38); },
+};
+
+// ---------- 部屋と旅 ----------
+let room = ROOM.fresh(), pos = 0, pred = [], screen = 'title', me = -1, sentQ = -1, pick = null, waitKey = '', waitAt = 0, thinkQ = '', thinkAt = 0, key = '', lobbyKey = '', shopHidden = false, finShown = false;
+const link = new ROOM.Link(API, { log: () => { if (link.local && link.log.some(e => e[0] === 'S')) store(SOLO, finished() ? null : { at: Date.now(), log: link.log }); }, net: (ok, why) => { $('net').classList.toggle('on', !ok); if (why === 'room') { toast('この部屋は、もう片付けられました'); leave(); } } });
+const S = () => room.S, finished = () => !!(S() && S().phase === 'over'), mySeat = () => S() ? S().seats.findIndex(s => s.id === P.id) : -1;
+const label = i => { const x = S().seats[i]; return x.cpu ? CAST[x.char].name : x.name; };
+const isAuto = i => S().seats[i].cpu || S().seats[i].away;
+
+// ---------- 画面に見せる今のようす（演出が追いつくまで、本当の値より少し遅れる） ----------
+const V = { tok: [], money: [], dest: -1, tanuki: -1, actor: 0, mi: 0, year: 1, path: null, floats: [], opts: null, pick: null, big: false, cx: 0, cy: 0 };
+function syncV() {
+  const s = S(); if (!s) return;
+  V.tok = s.seats.map(p => { const n = M.nodes[p.at]; return { x: n.x, y: n.y, char: p.char, lift: 0, moving: false, at: p.at }; });
+  V.money = s.seats.map(p => p.money); V.dest = s.dest; V.tanuki = s.tanuki; V.actor = s.turn; V.mi = s.mi; V.year = s.year; V.path = null; V.big = false; key = '';
+}
+let steps = [], cur = null;
+const busy = () => !!cur || steps.length > 0;
+function clearSteps() { steps = []; cur = null; V.path = null; V.floats = []; dice = null; banner(null); HANABI.stop(); }
+function step(o) { steps.push(o); }
+function tickSteps() {
+  const t = now();
+  if (!cur) { cur = steps.shift(); if (!cur) return; cur.t0 = t; cur.d = (cur.dur || 0) * (P.fast ? 0.5 : 1); if (cur.start) cur.start(); key = ''; }
+  const u = cur.d ? clamp((t - cur.t0) / cur.d, 0, 1) : 1; if (cur.update) cur.update(u);
+  if (u >= 1) { const c = cur; cur = null; if (c.end) c.end(); if (!steps.length) syncV(); key = ''; }
+}
+function skipStep() { if (cur && cur.skip !== false && now() - cur.t0 > 250) { cur.d = 0; return true; } return false; }
+const floatAt = (i, text, col) => { const p = V.tok[i]; V.floats.push({ x: p.x, y: p.y, text, col, t0: now() }); V.floats = V.floats.slice(-6); };
+const nearby = i => { V.actor = i; if (camMode !== 'all') camMode = 'follow'; };
+const banStep = (o, dur, before) => step({ dur, start: () => { if (before) before(); banner(o); }, end: () => banner(null) });
+
+// 起きたことを、順番に絵と音にする
+function show() {
+  const s = S(); if (!s) return; me = mySeat(); const mine = i => i === me && !s.seats[i].away;
+  for (const o of s.out) {
+    const c = o.s != null ? CAST[s.seats[o.s].char] : null;
+    if (o.e === 'begin') banStep({ title: '出発進行！', text: `${s.cfg.years}年の旅がはじまります。\nみんな、福井駅からスタートです。`, char: s.seats[0].char, mv: 'wave' }, 2600, () => { snd.whistle(); });
+    else if (o.e === 'month') { const m = o.m, y = o.year; step({ dur: m === 4 ? 1600 : 700, start: () => { V.mi = (m + 8) % 12; V.year = y; if (m === 4) banner({ title: `${y}年目のはじまり`, text: y === s.cfg.years ? 'いよいよ最後の1年です！' : '4月です。今年も旅に出よう。', color: '#b8f27a' }); else toast(`${m}月になりました`); }, end: () => banner(null) }); }
+    else if (o.e === 'dest') { const n = M.nodes[o.node]; step({ dur: 2200, start: () => { V.dest = o.node; camMode = 'dest'; banner({ title: `次の目的地は「${n.name}」！`, text: `${n.area}　一番のりの賞金 ${fmt(S().bonus)}`, color: '#ff5f8d' }); snd.news(); }, end: () => { banner(null); camMode = 'follow'; } }); }
+    else if (o.e === 'roll') step({ dur: 1150, start: () => { nearby(o.s); dice = { vals: o.dice, t0: now() }; snd.dice(); }, update: u => { if (u > 0.62 && dice && !dice.done) { dice.done = true; snd.stop(); } }, end: () => { dice = null; } });
+    else if (o.e === 'walk') { const p = o.path, n = p.length - 1; if (!n) continue; let last = 0; step({ dur: Math.min(3200, 190 * n), skip: false, start: () => { nearby(o.s); V.path = p; V.tok[o.s].moving = true; }, update: u => { const f = u * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); q.lift = Math.sin(v * Math.PI) * 9; if (Math.floor(f) > last) { last = Math.floor(f); snd.step(last); } }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.lift = 0; q.moving = false; V.path = null; } }); }
+    else if (o.e === 'fly') step({ dur: 1500, start: () => { nearby(o.s); snd.fly(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 130; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; } });
+    else if (o.e === 'swap') step({ dur: 1300, start: () => { nearby(o.s); snd.fly(); for (const i of [o.s, o.to]) V.tok[i].from = { x: V.tok[i].x, y: V.tok[i].y }; }, update: u => { for (const [i, j] of [[o.s, o.to], [o.to, o.s]]) { const q = V.tok[i], b = V.tok[j].from; q.x = mix(q.from.x, b.x, u); q.y = mix(q.from.y, b.y, u); q.lift = Math.sin(u * Math.PI) * 90; } } });
+    else if (o.e === 'money') { const why = o.why, v = o.v; step({ dur: why === 'blue' || why === 'red' ? 900 : why === 'give' ? 120 : 450, start: () => { V.money[o.s] += v; floatAt(o.s, (v >= 0 ? '+' : '') + money(v), v >= 0 ? '#8ff0ff' : '#ff9db4'); if (why === 'blue' || why === 'mallet' || why === 'gift' || why === 'hat') snd.plus(); else if (why === 'red') snd.minus(); if (why === 'full') toast('カードが持ちきれないので、お金になりました'); key = ''; } }); }
+    else if (o.e === 'card') { const d = E.CARDS[o.card]; if (mine(o.s)) banStep({ title: `「${d.name}」を手に入れた`, text: d.desc, color: '#ffc93c', card: true }, 2000, snd.card); else step({ dur: 800, start: () => { toast(`${label(o.s)}さんは カードを手に入れた`); snd.card(); } }); }
+    else if (o.e === 'use') { const d = E.CARDS[o.card]; banStep({ title: `${label(o.s)}さんの「${d.name}」`, text: o.to >= 0 ? `相手：${label(o.to)}さん` : d.desc, color: '#ffc93c', char: s.seats[o.s].char, mv: 'point' }, 1700, () => { nearby(o.s); snd.card(); }); }
+    else if (o.e === 'guard') banStep({ title: 'りんごのお守りが光った！', text: `${label(o.s)}さんは守られました。`, char: s.seats[o.s].char, mv: 'cheer', color: '#b8f27a' }, 1800, snd.card);
+    else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ dur: 3800, start: () => { nearby(o.s); AOBGM.set('star'); snd.win(); HANABI.start({ level: 1, fast: P.fast, calm, col: c.col, cast: s.seats.map((x, i) => ({ char: x.char, win: i === o.s })), title: `${n.name}に一番のり！`, up: snd.up, bang: snd.bang }); }, update: () => {}, end: () => { HANABI.stop(); } }); banStep({ title: `${label(o.s)}さん、${n.name}にとうちゃく！`, text: `${CAST[s.seats[o.s].char].name}「${WORDS.arrive[s.seats[o.s].char]}」\n賞金 ${fmt(o.v)}`, char: s.seats[o.s].char, mv: 'jump' }, 2800, () => { AOBGM.set('rail'); }); }
+    else if (o.e === 'tanuki') { const from = o.from; step({ dur: 2600, start: () => { V.tanuki = o.s; nearby(o.s); banner({ title: `こまったぬきが ${label(o.s)}さんに！`, text: (from >= 0 ? 'うつされちゃった！\n' : '目的地からいちばん遠いので…\n') + `${CAST[s.seats[o.s].char].name}「${WORDS.tanuki[s.seats[o.s].char]}」`, tanuki: true, color: '#b9824a' }); snd.tanuki(); }, end: () => banner(null) }); }
+    else if (o.e === 'prank') { let title = 'こまったぬきの いたずら', text = ''; if (o.k === 'gift') { title = 'こまったぬきの 恩返し？'; text = `木の実を売ったお金をくれました。\n+${fmt(o.v)}`; } else if (o.k === 'big') { title = '大ダヌキに ばけた！'; text = `おなかいっぱい食べて、請求書は${label(o.s)}さんに。\n−${fmt(o.v)}`; } else if (o.k === 'card') text = `「${E.CARDS[o.card].name}」を葉っぱに変えちゃった！`; else if (o.k === 'sell') text = `「${M.props[o.id].name}」を勝手に半額で売っちゃった！\n+${fmt(o.v)}`; else text = `${label(o.s)}さんの名前で、\n${WORDS.waste[o.thing]}！\n−${fmt(o.v)}`; banStep({ title, text, tanuki: o.k === 'big' ? 'big' : true, color: '#b9824a' }, 3000, () => { nearby(o.s); V.big = o.k === 'big'; snd.tanuki(); }); }
+    else if (o.e === 'news') banStep({ title: o.title, text: o.text + '\n' + (o.to != null ? `${label(o.to)}さんへ` : o.ch.map(([i, v]) => `${label(i)}さん ${v > 0 ? '+' : ''}${money(v)}`).join('\n')), color: '#8fd3ff', char: o.who, mv: 'dance' }, 3200, snd.news);
+    else if (o.e === 'forced') banStep({ title: 'お金がたりない！', text: `${label(o.s)}さんは、物件${o.ids.length}つを半額で手放しました。\n${o.ids.slice(0, 4).map(i => M.props[i].name).join('、')}${o.ids.length > 4 ? ' など' : ''}`, color: '#ff4d62', char: s.seats[o.s].char, mv: 'cry' }, 2600, snd.minus);
+    else if (o.e === 'buy') { const q = M.props[o.id]; step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${label(o.s)}さんが「${q.name}」を買いました`); key = ''; } }); if (o.mono) banStep({ title: `${M.nodes[q.st].name}を独占！`, text: `${label(o.s)}さんの収益が、この駅は2倍になります。`, char: s.seats[o.s].char, mv: 'cheer' }, 2400, snd.win); }
+    else if (o.e === 'bought') step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= E.CARDS[o.card].price; snd.buy(); toast(`${label(o.s)}さんが カードを買いました`); } });
+    else if (o.e === 'shop') step({ dur: mine(o.s) ? 100 : 500, start: () => { nearby(o.s); shopHidden = false; } });
+    else if (o.e === 'away') toast(label(o.s) + 'さんは「おまかせ」中です');
+    else if (o.e === 'back') toast(label(o.s) + 'さんがもどりました');
+    else if (o.e === 'settle') step({ dur: 1200, start: () => { banner({ title: `${o.year}年目の決算！`, text: '物件の収益が入ります。', color: '#ffe27a' }); snd.win(); AOBGM.set('trio'); }, end: () => { banner(null); finShown = false; } });
+    else if (o.e === 'over') step({ dur: 100, start: () => { finShown = false; } });
+  }
+  s.out = []; key = '';
+  if (!busy()) syncV();                              // 絵にする物が何もない出来事（番を終える等）でも、番の表示を進める
+}
+
+// ---------- 出来事を進める ----------
+function reset() { room = ROOM.fresh(); pos = 0; pred = []; sentQ = -1; pick = null; thinkQ = ''; finShown = false; shopHidden = false; clearSteps(); camMode = 'follow'; cam.ready = false; lastPhase = ''; for (const x of ['shop', 'hand', 'settle', 'fin', 'menu', 'help']) $(x).classList.remove('on'); }
+function catchUp() { while (pos < link.log.length) { if (S()) { let a; while ((a = E.auto(S()))) if (!E.apply(S(), a)) break; S().out = []; } ROOM.feed(room, link.log[pos++]); } if (S()) S().out = []; clearSteps(); syncV(); thinkQ = ''; key = ''; }
+function rebuild() { room = ROOM.fresh(); pos = 0; pred = []; catchUp(); sentQ = -1; pick = null; }
+function stamp(ev) { const s = S(); if (screen !== 'game' || !s) return; const i = s.seats.findIndex(x => x.id === ev[1]); if (i >= 0 && WORDS.stamps[ev[2]]) { toast(`${label(i)}：${WORDS.stamps[ev[2]]}`); floatAt(i, WORDS.stamps[ev[2]], '#fff36a'); snd.card(); } }
+function pump() {
+  if (screen !== 'lobby' && screen !== 'game') return; const t = now();
+  while (pred.length && pos < link.log.length) { const ev = link.log[pos]; if (ev[0] === 'M') { stamp(ev); pos++; continue; } if (ROOM.same(ev, pred[0])) { pred.shift(); pos++; } else { rebuild(); break; } }
+  if (link.log.length - pos > 9 && !link.local) catchUp();
+  if (screen === 'game') tickSteps();
+  if (busy() || (document.hidden && link.local)) return;
+  const s = S(), a = s && screen === 'game' ? E.auto(s) : null;
+  if (a) {
+    const k = s.q + '/' + a[1] + '/' + a[2]; if (thinkQ !== k) { thinkQ = k; thinkAt = t + (a[2] === 'n' ? 0 : a[2] === 'e' || a[2] === 'b' ? 260 : 650) * (P.fast ? 0.4 : 1); }
+    if (t >= thinkAt) { if (E.apply(s, a)) show(); thinkQ = ''; }
+  } else if (!pred.length && pos < link.log.length) { const ev = link.log[pos++]; if (ev[0] === 'M') stamp(ev); else { const had = !!S(); ROOM.feed(room, ev); if (!had && S()) begin(); if (S() && screen === 'game') show(); } }
+}
+function act(ev, predict) {                          // 自分の操作。1人で決められる場面では、返事を待たずに先に進めて見せる
+  if (link.local) { link.send(ev); return; }
+  if (predict && S() && !pred.length && pos >= link.log.length) { const c = S(); if (E.apply(c, ev)) { pred.push(ev); show(); } } link.send(ev);
+}
+function play(k, a, b) {
+  const s = S(); if (!s || me < 0 || busy()) return; const mark = s.q + '/' + k; if (sentQ === mark) return; const ev = [s.q, me, k]; if (a != null) ev.push(a); if (b != null) ev.push(b); sentQ = mark; pick = null; key = '';
+  act(ev, k !== 'n');
+}
+
+// ---------- 画面の大きさとカメラ ----------
+const cv = $('cv'), g = cv.getContext('2d'), fv = $('fx'), f = fv.getContext('2d'); let W = 0, H = 0, D = 1, L = null, UI = 1;
+const cam = { x: 0, y: 0, z: 1, ready: false }; let camMode = 'follow', manual = null, lastPhase = '';
+const big = window.matchMedia ? matchMedia('(min-width:700px) and (min-height:600px) and (any-pointer:coarse)') : null;
+function size() {
+  W = innerWidth; H = innerHeight; UI = big && big.matches ? (H <= 800 ? 1.25 : 1.45) : 1; D = Math.min(devicePixelRatio || 1, 3); if (W * H * D * D > 4.2e6) D = Math.sqrt(4.2e6 / (W * H)); for (const c of [cv, fv]) { c.width = Math.round(W * D); c.height = Math.round(H * D); }
+  const p = getComputedStyle($('safe')), T = parseFloat(p.paddingTop) || 0, R = parseFloat(p.paddingRight) || 0, B = parseFloat(p.paddingBottom) || 0, Lf = parseFloat(p.paddingLeft) || 0, tall = H >= W;
+  const put = (id, x, y, w, h) => { const e = $(id).style; e.left = x / UI + 'px'; e.top = y / UI + 'px'; if (w != null) e.width = w / UI + 'px'; if (h != null) e.height = h / UI + 'px'; };
+  if (tall) {
+    const w = Math.min(W, 620 * UI), x = (W - w) / 2, top = 42 * UI, pl = 68 * UI, ph = 132 * UI;
+    put('top', x, T + 2, w, top); put('players', x, T + top + 4, w, null); put('panel', x, H - B - ph, w, ph); put('zoom', W - R - 58 * UI, T + top + pl + 14 * UI);
+    L = { view: [0, T + top + pl + 6, W, H - B - T - top - pl - 6 - ph * 0.82] };
+  } else {
+    const w = clamp(W * 0.4, 280, 330 * UI), x = W - R - w;
+    put('top', x, T + 4, w, 42 * UI); put('players', x, T + 50 * UI, w, null); put('panel', x, T + 122 * UI, w, H - T - B - 122 * UI); put('zoom', x - 60 * UI, T + 8);
+    L = { view: [Lf, T, x - Lf, H - T - B] };
+  }
+  key = ''; cam.ready = false;
+}
+addEventListener('resize', size); addEventListener('orientationchange', () => setTimeout(size, 250));
+const baseZ = () => clamp(Math.min(L.view[2], L.view[3]) / 330, 0.85, 2);
+const XS = M.nodes.map(n => n.x), YS = M.nodes.map(n => n.y), BOUND = [Math.min(...XS) - 60, Math.min(...YS) - 70, Math.max(...XS) + 60, Math.max(...YS) + 60];
+function fit(ids, pad, max) {
+  const xs = ids.map(i => M.nodes[i].x), ys = ids.map(i => M.nodes[i].y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(max, (L.view[2] - pad) / Math.max(1, x1 - x0), (L.view[3] - pad) / Math.max(1, y1 - y0)) };
+}
+function camera(dt) {
+  const s = S(); let to;
+  if (screen !== 'game' || !s) { const f0 = M.nodes[M.byName['福井']], t = calm ? 0 : now() / 1000; to = { x: f0.x + Math.sin(t / 17) * 260, y: f0.y + Math.cos(t / 23) * 160, z: 0.75 }; V.cx = W / 2; V.cy = H / 2; }
+  else {
+    const v = L.view; V.cx = v[0] + v[2] / 2; V.cy = v[1] + v[3] / 2;
+    if (camMode === 'all') to = { x: (BOUND[0] + BOUND[2]) / 2, y: (BOUND[1] + BOUND[3]) / 2, z: Math.min(v[2] / (BOUND[2] - BOUND[0]), v[3] / (BOUND[3] - BOUND[1])) };
+    else if (camMode === 'manual' && manual) to = manual;
+    else if (camMode === 'dest' && V.dest >= 0) { const n = M.nodes[V.dest]; to = { x: n.x, y: n.y, z: baseZ() * 0.8 }; }
+    else if (V.opts && V.tok[V.actor]) to = fit([V.tok[V.actor].at, ...V.opts], 110, baseZ());
+    else { const p = V.tok[V.actor] || { x: 0, y: 0 }; to = { x: p.x, y: p.y, z: baseZ() }; }
+  }
+  if (!cam.ready) { Object.assign(cam, to); cam.ready = true; return; }
+  const k = 1 - Math.exp(-dt * 7); cam.x = mix(cam.x, to.x, k); cam.y = mix(cam.y, to.y, k); cam.z = mix(cam.z, to.z, k);
+}
+
+// ---------- さいころの絵 ----------
+let dice = null; const PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
+function drawDice() {
+  if (!dice) return; const u = clamp((now() - dice.t0) / (P.fast ? 350 : 700), 0, 1), n = dice.vals.length, z = Math.min(92 * UI, L.view[2] / (n + 1.2)), y = L.view[1] + L.view[3] * 0.4;
+  dice.vals.forEach((val, i) => {
+    const x = L.view[0] + L.view[2] / 2 + (i - (n - 1) / 2) * z * 1.2, face = u < 1 ? 1 + Math.floor((now() / 70 + i * 3) % 6) : val;
+    f.save(); f.translate(x, y - Math.abs(Math.sin(u * Math.PI * 2)) * 40 * (1 - u)); f.rotate((1 - u) * (i % 2 ? -5 : 5)); f.fillStyle = 'rgba(0,0,0,.3)'; DR.rr(f, -z / 2 + 4, -z / 2 + 7, z, z, z * 0.2); f.fill(); f.fillStyle = '#fffdf5'; DR.rr(f, -z / 2, -z / 2, z, z, z * 0.2); f.fill(); f.strokeStyle = '#c9c4e6'; f.lineWidth = 3; f.stroke();
+    for (const [a, b] of PIPS[face]) { f.fillStyle = face === 1 ? '#e8344f' : '#24307a'; f.beginPath(); f.arc(a * z * 0.26, b * z * 0.26, z * (face === 1 ? 0.13 : 0.085), 0, TAU); f.fill(); } f.restore();
+  });
+  if (u >= 1) DR.outlined(f, n > 1 ? `合わせて ${dice.vals.reduce((a, b) => a + b, 0)}！` : `${dice.vals[0]}！`, L.view[0] + L.view[2] / 2, y + z * 0.95, 30 * UI, '#ffe27a');
+}
+
+// ---------- 大きな知らせの札 ----------
+let banArt = null;
+function banner(o) {
+  const B = $('banner'); banArt = null; if (!o) { B.classList.remove('on'); return; }
+  B.replaceChildren(); B.classList.remove('on'); B.style.setProperty('--c', o.color || (o.char != null ? CAST[o.char].col : '#ffe27a'));
+  if (o.tanuki || o.char != null || o.card) { const c = el('canvas'), w = 130, h = 104, d = 2; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; B.append(c); const q = c.getContext('2d'), t0 = now(); banArt = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); if (o.tanuki) DR.tanuki(q, w / 2 - 6, h - 6, o.tanuki === 'big' ? 1.08 : 1, t, o.tanuki === 'big'); else if (o.card) cardArt(q, w / 2, h / 2, t); else HAI.who(q, o.char, w / 2, h - 5, 0.8, o.mv || 'idle', (now() - t0) / 1000, t, o.mv === 'cry' ? 'cry' : 'joy'); }; banArt(t0 / 1000); }
+  B.append(el('h2', '', o.title)); if (o.text) B.append(el('p', '', o.text)); void B.offsetWidth; B.classList.add('on');
+}
+function cardArt(q, x, y, t) { q.save(); q.translate(x, y); q.rotate(Math.sin(t * 3) * 0.12); q.fillStyle = '#ffc93c'; DR.rr(q, -32, -44, 64, 88, 9); q.fill(); q.strokeStyle = '#fff'; q.lineWidth = 4; q.stroke(); q.fillStyle = '#ff6b8b'; q.beginPath(); q.arc(0, 4, 17, 0, TAU); q.fill(); q.strokeStyle = '#7a4a10'; q.lineWidth = 3; q.beginPath(); q.moveTo(0, -12); q.lineTo(4, -24); q.stroke(); q.fillStyle = '#63c24a'; q.beginPath(); q.ellipse(12, -19, 10, 5, -0.4, 0, TAU); q.fill(); q.restore(); }
+$('banner').addEventListener('click', () => { if (skipStep()) snd.tap(); });
+let toastT = 0; function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2400); }
+
+// ---------- 画面の部品を、今のようすに合わせる ----------
+let avs = []; function avatar(char, w, h, z, mv, eye) { const c = el('canvas'), d = 2 * (UI > 1 ? 1.5 : 1), t0 = now(); c.width = w * d; c.height = h * d; const q = c.getContext('2d'), one = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); HAI.who(q, char, w / 2, h - 3, z, mv, (now() - t0) / 1000, t + char, eye); }; setTimeout(() => avs.push({ cv: c, draw: one }), 0); one(1); return c; }
+const chips = [];
+function playersUI() {
+  const s = S(), B = $('players'), k = s.seats.map(x => x.char + label(s.seats.indexOf(x))).join(); if (B.dataset.k !== k) { B.dataset.k = k; B.replaceChildren(); chips.length = 0; s.seats.forEach((p, i) => { const d = el('button', 'pl'); d.type = 'button'; d.style.setProperty('--c', DR.COL[i]); const em = el('em'), n = el('div', 'n'), m = el('div', 'm'), a = el('div', 'a'); d.append(em, avatar(p.char, 30, 32, 0.27, 'idle', 'n'), n, m, a); d.addEventListener('click', () => { snd.tap(); owned(i); }); B.append(d); chips.push({ d, em, n, m, a }); }); }
+  s.seats.forEach((p, i) => { const c = chips[i]; c.d.classList.toggle('turn', V.actor === i); c.n.textContent = label(i) + (i === me ? '★' : ''); c.m.textContent = money(V.money[i]); c.a.textContent = '総' + money(V.money[i] + E.worth(s, i)); c.em.textContent = p.away ? '任' : p.cpu ? 'CP' : ''; });
+}
+function sync() {
+  if (screen === 'lobby') { lobby(); return; } const s = S(); if (!s) { if (screen === 'game') go('lobby'); return; } me = mySeat();
+  const free = !busy(), my = me >= 0 && !s.seats[me].away && free, turnMine = my && s.turn === me && s.phase !== 'settle' && s.phase !== 'over';
+  const wk = s.q + '/' + s.turn + '/' + s.phase + '/' + s.seats.map(x => x.ok ? 1 : 0).join(''); if (wk !== waitKey) { waitKey = wk; waitAt = now(); if (turnMine && s.phase === 'turn') snd.turn(); }
+  if (free && s.phase === 'move' && s.turn === V.actor) {
+    V.opts = s.opts.map(o => o.to); if (turnMine && (pick == null || !V.opts.includes(pick))) pick = hint(); const o = s.opts.find(o => o.to === (turnMine ? pick : null)); V.pick = turnMine ? pick : null; V.path = o ? o.path : null;
+  } else { V.opts = null; V.pick = null; if (free) V.path = null; }
+  const late = now() - waitAt > 45000;
+  const k = [s.q, s.phase, s.turn, free, pick, sentQ, late, me, me >= 0 && s.seats[me].away, shopHidden, V.money.join(), V.actor, V.mi, V.year, V.dest, camMode, s.seats.map(x => x.away + '' + x.ok + x.cpu).join()].join('|'); if (k === key) return; key = k;
+  playersUI();
+  $('cDate').replaceChildren(el('b', '', String(V.year)), '年目 ', el('b', '', String([4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3][V.mi])), '月');
+  const n = M.nodes[V.dest], dd = M.dist(V.dest)[V.tok[V.actor].at]; $('cDest').replaceChildren('目的地 ', el('b', '', n.name), el('small', '', dd ? `あと${dd}マス` : '到着'));
+  $('zAll').classList.toggle('on', camMode === 'all');
+  const say = $('say'), A = $('act'); say.replaceChildren(); A.replaceChildren();
+  const add = (cls, text, fn, off) => { const b = btn(cls, text, fn); b.disabled = !!off; A.append(b); return b; };
+  if (s.phase !== 'shop' || !turnMine || shopHidden) $('shop').classList.remove('on');
+  if (s.phase !== 'turn' || !turnMine) $('hand').classList.remove('on');
+  if (s.phase !== 'settle') $('settle').classList.remove('on');
+  if (s.phase !== 'over') $('fin').classList.remove('on');
+  if (!free) return;
+  if (s.phase === 'over') { if (!finShown) { finShown = true; fin(); } else if (!$('fin').classList.contains('on')) { say.append('旅はおわりました'); add('sub', '地図を見る', () => {}); add('main', '最終結果を見る', fin); } return; }
+  if (me >= 0 && s.seats[me].away) { say.append('いまは コンピューターが代わりに進めています'); add('main gold', 'もどって自分で遊ぶ', () => act([0, me, 'z'], false)); return; }
+  if (s.phase === 'settle') {
+    if (!finShown) { finShown = true; settleView(); }
+    if (me >= 0 && !s.seats[me].ok) { say.append('決算です'); add('main', '決算を見る', settleView); } else { const w = s.seats.map((x, i) => [x, i]).filter(([x]) => !x.ok && !x.cpu && !x.away).map(([, i]) => i); say.append(w.map(label).join('・') + 'さんを待っています…'); if (late) w.forEach(i => add('sub', label(i) + 'さんを おまかせに', () => act([0, i, 'a'], false))); }
+    return;
+  }
+  if (turnMine) {
+    const p = s.seats[me];
+    if (s.phase === 'turn') { say.append(el('b', '', 'あなたの番！'), p.slow ? ' のろのろ亀で、今回は1か2です' : p.used ? ' さいころを振ろう' : ' さいころか、カードを選んでね'); add('sub', `カード ${p.cards.length}まい`, handView, !p.cards.length); add('main', 'さいころを振る', () => play('r')); }
+    else if (s.phase === 'move') { const sum = s.dice.reduce((a, b) => a + b, 0), o = M.nodes[pick]; say.append(el('b', '', `${sum}マス進めます`), el('br'), '行き先：' + placeName(pick)); add('sub', 'おすすめ', () => { pick = hint(); camMode = 'follow'; }); add('main', pick === s.dest ? '目的地へ出発！' : 'ここに進む', () => play('m', pick)); }
+    else if (s.phase === 'shop') { if (!shopHidden) { shopView(); say.append('お買い物中'); } else { say.append(M.nodes[p.at].name + '駅にいます'); add('sub', 'お店を見る', () => { shopHidden = false; }); add('main', '番をおわる', () => play('e')); } }
+    return;
+  }
+  say.append(el('b', '', label(s.turn) + 'さんの番'), '…');
+  if (late && me >= 0 && !isAuto(s.turn)) add('sub', label(s.turn) + 'さんを おまかせに', () => act([0, s.turn, 'a'], false));
+}
+const hint = () => { const s = S(), a = E.think(Object.assign({}, s, { cfg: { years: s.cfg.years, level: 2 } }), me); return a ? a[3] : s.opts[0].to; };
+function placeName(id) { const n = M.nodes[id]; if (n.type === 's') return n.name + '駅' + (id === S().dest ? '（目的地）' : ''); const d = M.dist(id); let best = null; for (const st of M.stations) if (!best || d[st.id] < d[best.id]) best = st; return `${best.name}の近くの${n.type === 'b' ? '青' : n.type === 'r' ? '赤' : 'カード'}マス`; }
+
+// ---------- 買い物・カード・持ち物 ----------
+const head = (B, title, text) => { B.replaceChildren(el('h2', '', title)); if (text) B.append(el('p', 'c', text)); };
+function propRow(pr, right, color) { const d = el('div', 'item'); d.style.setProperty('--c', color || '#5b6bd0'); const sp = el('span', '', pr.name); sp.append(el('i', '', `${M.CAT[pr.cat]}・収益 ${pr.rate}%（年 ${money(Math.floor(pr.price * pr.rate / 100))}）`)); d.append(sp, right); return d; }
+function shopView() {
+  const s = S(), p = s.seats[me], st = M.nodes[p.at], B = $('shopBox'), top = B.scrollTop, same = $('shop').classList.contains('on');
+  head(B, `${st.name}駅の物件`, `持っているお金 ${fmt(p.money)}${p.half ? '　半額はんこ使えます' : ''}`);
+  const left = st.props.filter(x => s.owner[x] !== me), others = st.props.some(x => s.owner[x] >= 0 && s.owner[x] !== me);
+  B.append(el('p', 'c', E.mono(s, p.at) === me ? '独占中！ この駅の収益は2倍です' : others ? 'ほかの人の物件もあります' : `あと${left.length}つで独占（収益2倍）`));
+  const list = el('div', 'two');
+  for (const x of st.props) { const pr = M.props[x], o = s.owner[x], cost = E.price(s, me, x); let right; if (o >= 0) right = el('b', '', o === me ? 'あなたの物件' : label(o) + 'さん'); else { right = btn('main', money(cost), () => play('b', x)); right.disabled = p.money < cost; right.setAttribute('aria-label', `${pr.name}を${fmt(cost)}で買う`); } list.append(propRow(pr, right, o >= 0 ? DR.COL[o] : null)); }
+  B.append(list);
+  if (st.shop) { B.append(el('h3', '', `カード売り場（${p.cards.length}/${E.HAND}まい持っています）`)); const cl = el('div', 'two'); for (const c of E.shopCards()) { const d = E.CARDS[c], it = el('div', 'item'); it.style.setProperty('--c', '#ffc93c'); const sp = el('span', '', d.name); sp.append(el('i', '', d.desc)); const b = btn('main gold', money(d.price), () => play('B', c)); b.disabled = p.money < d.price || p.cards.length >= E.HAND; it.append(sp, b); cl.append(it); } B.append(cl); }
+  const r = el('div', 'row sticky'); r.append(btn('sub', '地図を見る', () => { shopHidden = true; $('shop').classList.remove('on'); key = ''; }), btn('main', '買い物をおわる', () => play('e'))); B.append(r);
+  $('shop').classList.add('on'); B.scrollTop = same ? top : 0;
+}
+function handView() {
+  const s = S(), p = s.seats[me], B = $('handBox'); head(B, 'あなたのカード', p.used ? 'この番は、もうカードを使いました' : '使えるのは、さいころの前に1枚だけです');
+  const others = [0, 1, 2, 3].filter(i => i !== me);
+  p.cards.forEach((c, idx) => {
+    const d = E.CARDS[c], it = el('div', 'item'); it.style.setProperty('--c', '#ffc93c'); const sp = el('span', '', d.name); sp.append(el('i', '', d.desc)); it.append(sp);
+    const no = p.used || d.keep || (d.key === 'leaf' && s.tanuki !== me);
+    if (d.keep) it.append(el('b', '', '自動で効く'));
+    else { const b = btn('main gold', '使う', () => { if (!d.foe && !d.num) { $('hand').classList.remove('on'); play('c', idx); return; } const nums = el('div', 'nums'); if (d.num) for (let n = 1; n <= 6; n++) nums.append(btn('sub', String(n), () => { $('hand').classList.remove('on'); play('c', idx, n); })); else for (const i of others) nums.append(btn('sub', label(i), () => { $('hand').classList.remove('on'); play('c', idx, i); })); head(B, d.name, d.num ? '何マス進みますか？' : 'だれに使いますか？'); const r = el('div', 'row sticky'); r.append(btn('sub', 'もどる', handView)); B.append(nums, r); }); b.disabled = no; it.append(b); }
+    B.append(it);
+  });
+  const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('hand').classList.remove('on'))); B.append(r); $('hand').classList.add('on'); B.scrollTop = 0;
+}
+function owned(i) {
+  const s = S(), B = $('menuBox'), mine = M.props.filter(p => s.owner[p.id] === i); head(B, `${label(i)}さんの持ち物`, `お金 ${fmt(s.seats[i].money)}　物件 ${fmt(E.worth(s, i))}　年の収益 ${fmt(E.income(s, i))}`);
+  const list = el('div', 'two'); mine.forEach(p => { const d = el('div', 'item'); d.style.setProperty('--c', DR.COL[i]); const sp = el('span', '', p.name); sp.append(el('i', '', M.nodes[p.st].name + (E.mono(s, p.st) === i ? '（独占）' : ''))); d.append(sp, el('b', '', money(p.price))); list.append(d); }); B.append(list);
+  if (!mine.length) B.append(el('p', 'c', 'まだ物件はありません'));
+  if (i !== me) B.append(el('p', 'c', `カード ${s.seats[i].cards.length}まい`));
+  const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('menu').classList.remove('on'))); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
+}
+function stationView(id) {
+  const s = S(), st = M.nodes[id], B = $('menuBox'); head(B, `${st.name}駅`, `${st.area}${st.shop ? '・カード売り場あり' : ''}　目的地まで ${M.dist(s.dest)[id]}マス`);
+  const list = el('div', 'two'); for (const x of st.props) { const pr = M.props[x], o = s.owner[x]; list.append(propRow(pr, el('b', '', o >= 0 ? label(o) + 'さん' : money(pr.price)), o >= 0 ? DR.COL[o] : null)); } B.append(list);
+  const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('menu').classList.remove('on'))); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
+}
+function settleView() {
+  const s = S(), last = s.log[s.log.length - 1], B = $('settleBox'); head(B, `${last.year}年目の決算`);
+  const tb = el('table'), th = el('tr'); ['社長', '収益', '総資産'].forEach(x => th.append(el('th', '', x))); tb.append(th);
+  for (const r of last.rows.slice().sort((a, b) => b.total - a.total)) { const tr = el('tr', r.s === me ? 'me' : ''); tr.append(el('td', '', label(r.s)), el('td', '', '+' + money(r.inc + r.master)), el('td', '', money(r.total))); tb.append(tr); }
+  B.append(tb); for (const r of last.rows) if (r.master) B.append(el('p', 'c', `${label(r.s)}さんは「ふくい名人」！ +${money(r.master)}`));
+  const top = last.rows.slice().sort((a, b) => b.total - a.total)[0]; B.append(avatar(s.seats[top.s].char, 92, 100, 0.76, 'dance', 'joy'));
+  const ok = btn('main', last.year >= s.cfg.years ? '最終結果へ' : '次の年へ', () => { $('settle').classList.remove('on'); play('n'); }); const row = el('div', 'row sticky'); row.append(btn('sub', '地図を見る', () => $('settle').classList.remove('on')), ok); if (me >= 0 && !s.seats[me].ok) B.append(row); $('settle').classList.add('on'); B.scrollTop = 0;
+}
+function fin() {
+  const s = S(), B = $('finBox'), rk = E.rank(s); head(B, '最終結果'); AOBGM.set('trio'); AOBGM.drums(2); snd.win(); burst(5);
+  const list = el('div', 'two'); rk.forEach((i, n) => { const d = el('div', 'r' + (n ? '' : ' first')), p = s.seats[i]; const sp = el('span', '', label(i)); sp.append(el('i', '', `到着${p.stat.dest}回`), el('i', '', `いたずら${p.stat.prank}回`)); d.append(el('div', 'n', String(n + 1)), avatar(p.char, 52, 56, 0.44, n === 0 ? 'cheer' : n === 3 ? 'cry' : 'wave', n === 0 ? 'joy' : n === 3 ? 'cry' : 'n'), sp, el('b', '', money(E.assets(s, i)))); list.append(d); }); B.append(list);
+  const a = s.seats[rk[0]].char, z = s.seats[rk[3]].char, q = el('p', 'c', `${CAST[a].name}「${WORDS.win[a]}」`); q.style.cssText = 'color:#ffe27a;margin-top:6px'; const q2 = el('p', 'c', `${CAST[z].name}「${WORDS.last[z]}」`); q2.style.color = '#b9c4ff'; B.append(q, q2);
+  const r = el('div', 'row sticky'); r.append(btn('sub', 'おわる', () => leave()), btn('sub', '地図を見る', () => { $('fin').classList.remove('on'); camMode = 'all'; key = ''; }), btn('main', 'もう一回', () => { $('fin').classList.remove('on'); if (link.local) solo(); else act(['N', room.game], false); })); B.append(r); $('fin').classList.add('on'); B.scrollTop = 0;
+  if (link.local) store(SOLO, null);
+}
+
+// ---------- 画面の移り変わり ----------
+function go(n) { screen = n; for (const x of ['title', 'join', 'lobby']) $(x).classList.toggle('on', x === n); $('game').classList.toggle('on', n === 'game'); if (n !== 'game') { for (const x of ['shop', 'hand', 'settle', 'fin', 'menu', 'help']) $(x).classList.remove('on'); clearSteps(); } key = ''; lobbyKey = ''; cam.ready = false; if (n === 'game') { awake(); AOBGM.set('rail'); AOBGM.drums(0); } else { AOBGM.set('lantern'); AOBGM.drums(0); } if (n === 'title') title(); }
+function begin() { me = mySeat(); if (me < 0) return; go('game'); const s = S(); V.tok = []; syncV(); if (s.out.length) { V.actor = 0; camMode = 'follow'; } }
+let lock = null; async function awake() { try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) { lock = null; } }
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (screen === 'game') awake(); link.poke(); if (ac && ac.state !== 'running') ac.resume().catch(() => {}); });
+const INAPP = matchMedia("(display-mode:standalone)").matches || matchMedia("(display-mode:fullscreen)").matches; // アプリとして開いている時は全画面を頼まない（頼むと Chrome が下に白い案内を出す）
+function full() { const d = document.documentElement; if (!INAPP && P.full && !document.fullscreenElement && d.requestFullscreen && matchMedia('(pointer:coarse)').matches) d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); }
+function ready() { const n = $('name').value.trim().slice(0, 8); if (!n) { $('name').classList.add('need'); $('msg').textContent = 'なまえを入れてください'; $('name').focus(); return false; } P.name = n; save(); $('name').classList.remove('need'); $('msg').textContent = ''; return true; }
+const joinMe = () => link.send(['J', P.id, P.name, P.char]);
+async function wait(b, fn) { const t = b.textContent; b.disabled = true; b.textContent = 'おまちください…'; try { await fn(); } catch (e) { const no = e && e.message === 'room'; ($('join').classList.contains('on') ? $('jmsg') : $('msg')).textContent = no ? 'その番号の部屋は見つかりません' : e && e.message === 'full' ? '部屋がいっぱいです。しばらくしてからどうぞ' : 'つながりませんでした。電波を確かめて、もう一度どうぞ'; } b.disabled = false; b.textContent = t; }
+function online() { if (API) return true; $('msg').textContent = 'みんなで遊ぶ機能は、まだ準備中です（ひとりでは遊べます）'; return false; }
+const store2 = r => { if (!P.test) store('aosu_room', { r, at: Date.now() }); };
+const digitsOf = v => String(v).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\D/g, '');
+function enter(b, v) {
+  const r = digitsOf(v); if (!/^[1-9]\d{3}$/.test(r)) { $('jmsg').textContent = '4けたの番号を入れてください'; return; } full();
+  wait(b, async () => { reset(); await link.join(r); store2(r); rebuild(); if (S() && mySeat() >= 0) { begin(); if (S().seats[me].away) act([0, me, 'z'], false); } else { go('lobby'); if (!S() && !room.people.some(p => p.id === P.id) && room.people.length < 4) joinMe(); } });
+}
+function sayBye(ev) { fetch(API, { method: 'POST', keepalive: true, body: JSON.stringify({ op: 'add', r: link.r, n: 0, ev }) }).catch(() => {}); }
+function leave() {
+  if (!link.local && S() && mySeat() >= 0 && S().phase !== 'over' && !S().seats[mySeat()].away) sayBye([0, mySeat(), 'a']); else if (!link.local && !S() && link.r) sayBye(['L', P.id]);
+  link.stop(); link.r = ''; reset(); if (lock) lock.release().catch(() => {}); $('net').classList.remove('on'); go('title');
+}
+function solo(log) { reset(); link.practice(newId() + newId(), log); if (!log) { link.send(['O', P.years, P.level]); joinMe(); go('lobby'); } else { rebuild(); if (S()) begin(); else go('lobby'); } }
+$('bSolo').addEventListener('click', () => { snd.tap(); if (!ready()) return; full(); solo(); });
+$('bNew').addEventListener('click', e => { snd.tap(); if (!ready() || !online()) return; full(); wait(e.currentTarget, async () => { reset(); const r = await link.create([['O', P.years, P.level], ['J', P.id, P.name, P.char]]); store2(r); go('lobby'); }); });
+$('bJoin').addEventListener('click', () => { snd.tap(); if (!ready() || !online()) return; $('jmsg').textContent = ''; $('code').value = hashRoom; go('join'); if (!hashRoom) $('code').focus(); });
+$('jBack').addEventListener('click', () => { snd.tap(); go('title'); });
+$('jGo').addEventListener('click', e => { snd.tap(); enter(e.currentTarget, $('code').value); }); $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('jGo').click(); });
+$('bHow').addEventListener('click', () => { snd.tap(); help(); });
+const mark = () => { $('bBgm').textContent = '音楽 ' + (P.bgm ? 'オン' : 'オフ'); $('bBgm').classList.toggle('on', P.bgm); $('bFull').textContent = '全画面 ' + (P.full ? 'オン' : 'オフ'); $('bFull').classList.toggle('on', P.full); $('bFull').style.display = !INAPP && document.documentElement.requestFullscreen && matchMedia('(pointer:coarse)').matches ? '' : 'none'; };
+$('bBgm').addEventListener('click', () => { P.bgm = !P.bgm; save(); AOBGM.on(P.bgm); mark(); }); $('bFull').addEventListener('click', () => { snd.tap(); P.full = !P.full; save(); mark(); if (!P.full && document.fullscreenElement) document.exitFullscreen(); });
+$('name').addEventListener('change', () => { P.name = $('name').value.trim().slice(0, 8); save(); $('name').classList.remove('need'); }); $('name').addEventListener('keydown', e => { if (e.key === 'Enter') $('name').blur(); });
+function title() {
+  $('name').value = P.name; const C = $('chars'); if (!C.children.length) NARABI.forEach(i => { const m = CAST[i], b = btn('ch', '', () => { P.char = i; save(); title(); }); b.setAttribute('aria-label', m.name); b.append(avatar(i, 56, 62, 0.48, 'idle', 'n'), el('span', m.name.length > 6 ? 'long' : '', m.name)); C.append(b); }); [...C.children].forEach((b, k) => { const on = NARABI[k] === P.char; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); mark();
+  const A = $('again'); A.replaceChildren(); const o = P.test ? null : load('aosu_room', null), q = load(SOLO, null);
+  if (o && API && Date.now() - o.at < 86400000) A.append(btn('sub on', `つづき（部屋 ${o.r}）`, b => { if (ready()) enter(b, o.r); }));
+  if (q && Date.now() - q.at < 86400000 * 14) A.append(btn('sub on', 'ひとり旅のつづき', () => { if (ready()) { full(); solo(q.log); } }));
+}
+
+// ---------- 出発の前（待ち合わせ） ----------
+function lobby() {
+  const k = JSON.stringify([room.people, room.opt, room.game, link.r, !!S(), S() && S().seats.map(x => [x.id, x.cpu, x.away])]); if (k === lobbyKey) return; lobbyKey = k;
+  const local = link.local; $('lShare').style.display = local ? 'none' : ''; $('lCode').textContent = local ? '' : link.r; const L2 = $('lSeats'); L2.replaceChildren(); const mine = room.people.findIndex(p => p.id === P.id), O = $('lOpt'); O.replaceChildren();
+  if (S()) {                                         // もう始まっている部屋：空いている席に入れる
+    if (mySeat() >= 0) { begin(); return; } $('lTitle').textContent = 'もう出発しています'; const fr = S().seats.map((x, i) => [x, i]).filter(([x]) => x.cpu || x.away);
+    S().seats.forEach((x, i) => { const d = el('div', 'seat' + (x.cpu ? ' cpu' : '')); d.append(avatar(x.char, 46, 50, 0.4, 'idle', 'n')); const sp = el('span', '', label(i)); sp.append(el('i', '', '総資産 ' + fmt(E.assets(S(), i)) + (x.cpu ? '・コンピューター' : x.away ? '・おまかせ中' : ''))); d.append(sp); if (x.cpu || x.away) d.append(btn('sub on', 'この席に入る', () => act(['T', P.id, i, P.name], false))); L2.append(d); });
+    $('lNote').textContent = fr.length ? 'コンピューターの席に、途中から入れます。' : 'いまは満席です。'; $('lStart').style.display = 'none'; return;
+  }
+  $('lTitle').textContent = local ? 'ひとり旅の準備' : '部屋の番号';
+  for (let i = 0; i < 4; i++) { const p = room.people[i], d = el('div', 'seat' + (p ? '' : ' cpu')); if (p) { d.append(avatar(p.char, 46, 50, 0.4, 'wave', 'joy')); const sp = el('span', '', p.name + (p.id === P.id ? '（あなた）' : '')); sp.append(el('i', '', CAST[p.char].name + (i || local ? '' : '・部屋をつくった人'))); d.append(sp); } else { const c = el('canvas'); c.width = c.height = 1; c.style.opacity = 0; d.append(c, el('span', '', local ? 'コンピューター' : 'あき')); d.lastChild.append(el('i', '', local ? '出発の時に決まります' : 'コンピューターが入ります')); } L2.append(d); }
+  const host = mine === 0, set = (n, v) => { if (!host) return; P[n] = v; save(); const o = { years: P.years, level: P.level }; act(['O', o.years, o.level], false); if (!link.local) { room.opt = o; } lobbyKey = ''; };
+  for (const [cap, n, list] of [['旅の長さ（1年で約15分）', 'years', [[1, '1年'], [2, '2年'], [3, '3年'], [5, '5年']]], ['コンピューター', 'level', [[0, 'よわい'], [1, 'ふつう'], [2, 'つよい']]]]) { const d = el('div', 'opt'); d.append(el('span', '', cap)); for (const [v, t] of list) { const b = btn('sub' + (room.opt[n] === v ? ' on' : ''), t, () => set(n, v)); b.disabled = !host && room.opt[n] !== v; d.append(b); } O.append(d); }
+  $('lNote').textContent = mine < 0 ? 'この部屋は満席です。' : local ? '' : host ? 'そろったら「出発する」を押してください。' : `${room.people[0].name}さんが出発するのを待っています。`; $('lStart').disabled = !host; $('lStart').style.display = host ? '' : 'none';
+}
+$('lStart').addEventListener('click', () => { snd.tap(); full(); act(['S', room.game + 1], false); $('lStart').disabled = true; setTimeout(() => { $('lStart').disabled = false; }, 4000); }); $('lOut').addEventListener('click', () => { snd.tap(); leave(); });
+$('lShare').addEventListener('click', async () => { snd.tap(); const url = location.origin + location.pathname + '#r=' + link.r, text = `てつたびナイトで遊ぼう！ 部屋の番号は ${link.r}`; try { if (navigator.share) { await navigator.share({ text, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(text + '\n' + url); toast('コピーしました。LINEなどに貼ってください'); } catch (e) { toast('番号 ' + link.r + ' を伝えてください'); } });
+
+// ---------- メニュー・ひとこと・説明・地図の操作 ----------
+for (const id of ['menu', 'help', 'hand']) $(id).addEventListener('click', e => { if (e.target === $(id)) $(id).classList.remove('on'); });
+function menu() {
+  const B = $('menuBox'), s = S(), m = el('div', 'menu'), x = me >= 0 ? s.seats[me] : null; head(B, link.local ? 'メニュー' : 'メニュー（部屋 ' + link.r + '）');
+  const t = (on, a, b, fn) => m.append(btn('sub' + (on ? ' on' : ''), on ? a : b, fn)), close = () => $('menu').classList.remove('on');
+  if (x && s.phase !== 'over') t(x.away, 'おまかせ中（もどる）', 'おまかせにする', () => { act([0, me, x.away ? 'z' : 'a'], false); close(); });
+  t(P.fast, 'はやさ 2倍', 'はやさ ふつう', () => { P.fast = !P.fast; save(); menu(); }); t(P.bgm, '音楽 オン', '音楽 オフ', () => { P.bgm = !P.bgm; AOBGM.on(P.bgm); save(); menu(); }); t(P.se, '効果音 オン', '効果音 オフ', () => { P.se = !P.se; save(); menu(); });
+  m.append(btn('sub', 'あそびかた', () => { close(); help(); }), btn('sub', '目的地を見る', () => { close(); manual = null; camMode = 'manual'; const n = M.nodes[s.dest]; manual = { x: n.x, y: n.y, z: baseZ() * 0.8 }; }), btn('sub', 'やめて もどる', () => { close(); leave(); }));
+  B.append(m); const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(btn('main', 'とじる', close)); B.append(r); $('menu').classList.add('on');
+}
+function help() { const B = $('helpBox'); head(B, 'あそびかた'); WORDS.howto.forEach(([h, p]) => B.append(el('h3', '', h), el('p', '', p))); B.append(el('h3', '', 'カードの一覧')); for (const c of E.CARDS) B.append(el('p', '', `・${c.name}：${c.desc}`)); const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('help').classList.remove('on'))); B.append(r); $('help').classList.add('on'); B.scrollTop = 0; }
+$('bMenu').addEventListener('click', () => { snd.tap(); menu(); });
+$('cDest').addEventListener('click', () => { snd.tap(); const n = M.nodes[V.dest]; manual = { x: n.x, y: n.y, z: baseZ() * 0.8 }; camMode = 'manual'; key = ''; });
+$('zAll').addEventListener('click', () => { snd.tap(); camMode = camMode === 'all' ? 'follow' : 'all'; key = ''; });
+$('zMe').addEventListener('click', () => { snd.tap(); camMode = 'follow'; key = ''; });
+$('zSay').addEventListener('click', () => { snd.tap(); const B = $('menuBox'), m = el('div', 'menu'); head(B, 'ひとこと'); WORDS.stamps.forEach((t, i) => m.append(btn('sub', t, () => { $('menu').classList.remove('on'); if (link.local) stamp(['M', P.id, i]); else act(['M', P.id, i], false); }))); const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(btn('main', 'とじる', () => $('menu').classList.remove('on'))); B.append(m, r); $('menu').classList.add('on'); });
+const pts = new Map(); let drag = null;
+cv.addEventListener('pointerdown', e => { if (screen !== 'game') return; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* なし */ } pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, z: cam.z, moved: false }; else if (pts.size === 2) { const [a, b] = [...pts.values()]; drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]), cx: cam.x, cy: cam.y, z: cam.z, moved: true }; } });
+cv.addEventListener('pointermove', e => {
+  if (!pts.has(e.pointerId) || !drag) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
+  if (drag.pinch && pts.size === 2) { const [a, b] = [...pts.values()]; manual = { x: drag.cx, y: drag.cy, z: clamp(drag.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / drag.pinch, 0.2, 2.6) }; camMode = 'manual'; return; }
+  if (drag.pinch) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.moved && Math.hypot(dx, dy) < 9) return; drag.moved = true; manual = { x: clamp(drag.cx - dx / drag.z, BOUND[0], BOUND[2]), y: clamp(drag.cy - dy / drag.z, BOUND[1], BOUND[3]), z: drag.z }; camMode = 'manual'; Object.assign(cam, manual); key = '';
+});
+const up = e => {
+  if (!pts.delete(e.pointerId)) return; const d = drag; if (pts.size) return; drag = null; if (!d || d.moved || e.type === 'pointercancel') return;
+  if (skipStep()) return; const s = S(); if (!s) return;
+  const wx = (e.clientX - V.cx) / cam.z + cam.x, wy = (e.clientY - V.cy) / cam.z + cam.y; let best = null, bd = 34 / Math.min(1, cam.z);
+  for (const n of M.nodes) { const k = Math.hypot(n.x - wx, n.y - wy); if (k < bd) { bd = k; best = n; } }
+  if (!best) return;
+  if (V.opts && s.turn === me && V.opts.includes(best.id)) { pick = best.id; snd.tap(); key = ''; }
+  else if (best.type === 's') { snd.tap(); stationView(best.id); }
+};
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+addEventListener('pointerdown', e => { if (e.target === document.body || e.target === $('game')) skipStep(); });
+
+// ---------- 花火（最後の結果） ----------
+let bits = []; const cues = []; const LAMPS = ['#ff8fb1', '#ffe27a', '#9be15d', '#8fd3ff', '#d6a8ff'];
+function burst(n) { for (let i = 0; i < n * (calm ? 1 : 2); i++) cues.push(now() + i * 320); }
+function sparks(dt) {
+  while (cues.length && cues[0] < now()) { cues.shift(); const x = (0.15 + Math.random() * 0.7) * W, y = (0.08 + Math.random() * 0.3) * H, c = LAMPS[Math.floor(Math.random() * 5)], n = calm ? 12 : 40; for (let i = 0; i < n; i++) { const a = i / n * TAU, v = (0.75 + Math.random() * 0.35) * Math.min(W, H) * 0.4; bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, c, l: 1.1 }); } }
+  bits = bits.filter(b => (b.l -= dt) > 0); for (const b of bits) { b.vx *= 1 - dt * 2.3; b.vy = b.vy * (1 - dt * 2.3) + 90 * dt; b.x += b.vx * dt; b.y += b.vy * dt; f.globalAlpha = clamp(b.l * 1.3, 0, 1); f.fillStyle = b.c; f.beginPath(); f.arc(b.x, b.y, 2.4, 0, TAU); f.fill(); } f.globalAlpha = 1;
+}
+
+let lt = now(); function frame() {
+  requestAnimationFrame(frame); const n = now(), dt = Math.min(0.05, (n - lt) / 1000); if (dt < 0.012) return; lt = n; const t = n / 1000;
+  try { pump(); if (screen === 'game' || screen === 'lobby') sync(); } catch (e) { if (DEV) { console.error(e); window.__err = String(e && e.stack || e); } }
+  camera(dt);
+  g.setTransform(D, 0, 0, D, 0, 0); f.setTransform(D, 0, 0, D, 0, 0); f.clearRect(0, 0, W, H);
+  const playing = screen === 'game' && S();
+  DR.map(g, cam, W, H, playing ? S() : null, playing ? V : { cx: V.cx, cy: V.cy, tok: [], floats: [], dest: -1, opts: null, path: null }, t);
+  if (screen !== 'game') { g.fillStyle = 'rgba(9,12,44,.55)'; g.fillRect(0, 0, W, H); }
+  if (playing) drawDice(); HANABI.step(dt, f, W, H, t, HAI.who, DR.txt); sparks(dt); if (banArt) banArt(t);
+  for (const a of avs) if (a.cv.isConnected) a.draw(t); else a.dead = true; avs = avs.filter(a => !a.dead);
+}
+let hashRoom = '';
+$('ver').textContent = 'ver.' + VER;
+size(); go('title'); requestAnimationFrame(frame);
+const redraw = () => { key = ''; lobbyKey = ''; }; if (document.fonts && document.fonts.load) document.fonts.load('800 20px "Kaisei Decol"', '福井').then(redraw).catch(() => {});
+{ const m = location.hash.match(/[#&]r=(\d{4})/); if (m) { history.replaceState(null, '', location.pathname + location.search); hashRoom = m[1]; if (P.name && API) enter($('jGo'), m[1]); else $('msg').textContent = `なまえとキャラを決めて「部屋にはいる」を押してください（番号 ${m[1]}）`; } }
+if (DEV) window.__game = { show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); } };
+})();
