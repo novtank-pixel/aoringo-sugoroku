@@ -2,7 +2,7 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 11, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const VER = 12, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -444,7 +444,16 @@ function shopView() {
     list.append(propRow(pr, right, o >= 0 ? DR.COL[o] : null, s, me));
   }
   B.append(list);
-  if (st.shop) { B.append(el('h3', '', `カード売り場（${p.cards.length}/${max}まい持っています）${p.char === 2 ? '　みにぃは半額！' : ''}`)); const cl = el('div', 'two'); for (const c of E.shopCards(s, p.at)) { const d = E.CARDS[c], cost = E.cardPrice(s, me, c), it = el('div', 'item'); it.style.setProperty('--c', '#ffc93c'); const sp = el('span', '', d.name); sp.append(el('i', '', d.desc)); const b = btn('main gold', money(cost), () => play('B', c)); b.disabled = p.money < cost || p.cards.length >= max; it.append(sp, b); cl.append(it); } B.append(cl); }
+  if (st.shop) {
+    const have = new Map(), full = p.cards.length >= max; p.cards.forEach(c => have.set(c, (have.get(c) || 0) + 1));
+    B.append(el('h3', '', `カード売り場${p.char === 2 ? '　みにぃは半額！' : ''}`));
+    const mine = el('div', 'mycards'), tip = 'カードの名前をタップすると、効果が見られます', note = el('p', 'c', have.size ? tip : 'まだカードを持っていません'), chips = el('div', 'chips'); mine.append(el('p', 'c ttl', `いま持っているカード（${p.cards.length}/${max}まい）`));
+    for (const [c, n] of have) { const d = E.CARDS[c], k = btn('cardchip', d.name + (n > 1 ? ` ×${n}` : ''), () => { const on = !k.classList.contains('on'); for (const x of chips.children) x.classList.remove('on'); k.classList.toggle('on', on); note.textContent = on ? `${d.name}：${d.desc}` : tip; }); k.setAttribute('aria-label', `${d.name}。${d.desc}`); chips.append(k); }
+    if (have.size) mine.append(chips); mine.append(note); if (full) mine.append(el('p', 'c hot', 'カードがいっぱいです。これ以上は買えません')); B.append(mine);
+    const cl = el('div', 'two');
+    for (const c of E.shopCards(s, p.at)) { const d = E.CARDS[c], cost = E.cardPrice(s, me, c), it = el('div', 'item'); it.style.setProperty('--c', '#ffc93c'); const sp = el('span', '', d.name); if (have.has(c)) sp.append(el('em', 'oshi have', `${have.get(c)}まい持っている`)); sp.append(el('i', '', d.desc)); const b = btn('main gold', money(cost), () => play('B', c)); b.disabled = p.money < cost || full; b.setAttribute('aria-label', `${d.name}を${fmt(cost)}で買う`); it.append(sp, b); cl.append(it); }
+    B.append(cl);
+  }
   const r = el('div', 'row sticky'); r.append(btn('sub', '地図を見る', () => { shopHidden = true; $('shop').classList.remove('on'); key = ''; }), btn('main', '買い物をおわる', () => play('e'))); B.append(r);
   $('shop').classList.add('on'); B.scrollTop = same ? top : 0;
 }
