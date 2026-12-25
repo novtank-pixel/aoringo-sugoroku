@@ -2,7 +2,7 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 5, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const VER = 6, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? '/api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -27,14 +27,60 @@ function audio() { if (!ac) { try { ac = new (window.AudioContext || window.webk
 addEventListener('pointerdown', audio, true);
 let mixer = null; function bus() { if (!mixer) { mixer = ac.createDynamicsCompressor(); mixer.threshold.value = -14; mixer.ratio.value = 6; mixer.connect(ac.destination); } return mixer; }
 function tone(f, d, v, delay = 0, type = 'sine', to = f) { if (!ac || !P.se || document.hidden) return; const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (to !== f) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(bus()); o.start(t); o.stop(t + d + 0.03); }
-const hz = n => 440 * Math.pow(2, (n - 69) / 12), seq = (l, d, v, type) => l.forEach((n, i) => tone(hz(n), 0.3, v, i * d, type || 'triangle'));
+const hz = n => 440 * Math.pow(2, (n - 69) / 12), seq = (l, d, v, type, delay = 0, len = 0.3) => l.forEach((n, i) => tone(hz(n), len, v, delay + i * d, type || 'triangle'));
+let grain = null;
+function hiss(d, v, delay = 0, f = 3000, to = f, type = 'highpass') {   // 「シュッ」「ジャーン」などの雑音の音
+  if (!ac || !P.se || document.hidden) return;
+  if (!grain) { grain = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const a = grain.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; }
+  const t = ac.currentTime + delay, x = ac.createBufferSource(), q = ac.createBiquadFilter(), g = ac.createGain(); x.buffer = grain; x.loop = true; q.type = type; q.frequency.setValueAtTime(f, t); if (to !== f) q.frequency.exponentialRampToValueAtTime(to, t + d);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + d); x.connect(q); q.connect(g); g.connect(bus()); x.start(t); x.stop(t + d + 0.02);
+}
+const horn = (n, d, v, delay = 0) => { tone(hz(n), d, v, delay, 'sawtooth'); tone(hz(n) * 1.006, d, v * 0.7, delay, 'square'); tone(hz(n - 12), d, v * 0.8, delay, 'triangle'); };
+const drum = (v, delay = 0) => { tone(150, 0.18, v, delay, 'sine', 45); hiss(0.09, v * 0.5, delay, 1500); };
+const roll = (len, v, delay = 0) => { for (let t = 0; t < len; t += 0.045) hiss(0.04, v * (0.35 + 0.65 * t / len), delay + t, 2200); };
+const cymbal = (v, delay = 0, d = 0.9) => hiss(d, v, delay, 6000);
+let ducking = 0;
+function fanfare(sec, f) { if (P.se) { AOBGM.duck(0.18); clearTimeout(ducking); ducking = setTimeout(() => AOBGM.duck(1), sec * 1000); } f(); }   // 大きな音の間は曲を小さくする
+const coins = (n, v, delay = 0) => { for (let i = 0; i < n; i++) { const t = delay + i * 0.055 + (i % 3) * 0.008; tone(hz(95 + (i * 5) % 9), 0.09, v, t, 'square'); tone(hz(100 + (i * 7) % 8), 0.14, v * 0.8, t + 0.012, 'sine'); } };
 const snd = {
-  tap: () => tone(1500, 0.04, 0.06, 0, 'triangle', 900), dice: () => { for (let i = 0; i < 8; i++) tone(400 + (i * 137) % 500, 0.05, 0.08, i * 0.08, 'square', 200); }, stop: () => seq([76, 83], 0.07, 0.12),
-  step: i => tone(hz(72 + [0, 4, 7, 12][i % 4]), 0.08, 0.07, 0, 'triangle'), whistle: () => { tone(hz(81), 0.45, 0.07, 0, 'square'); tone(hz(85), 0.45, 0.05, 0.02, 'square'); },
-  plus: () => seq([72, 76, 79, 84], 0.07, 0.1), minus: () => seq([64, 60, 55], 0.13, 0.11), card: () => seq([79, 84, 91], 0.08, 0.09), buy: () => { seq([84, 88], 0.06, 0.1); tone(hz(48), 0.25, 0.1, 0.05, 'triangle'); },
-  tanuki: () => { [55, 58, 54, 61, 55].forEach((n, i) => tone(hz(n), 0.22, 0.12, i * 0.16, 'triangle', hz(n - 3))); }, win: () => seq([72, 76, 79, 84, 79, 84, 88, 91], 0.09, 0.12), news: () => seq([79, 79, 86], 0.11, 0.09), fly: () => tone(300, 1.0, 0.07, 0, 'sine', 1600), turn: () => { tone(880, 0.12, 0.05); tone(1318, 0.18, 0.05, 0.09); },
-  up: () => tone(700, 0.6, 0.016, 0, 'sine', 1900), bang: (r, k) => { tone(135, 0.55, clamp(r * 0.55, 0.08, 0.24), 0, 'triangle', 38); },
+  tap: () => { tone(1500, 0.04, 0.06, 0, 'triangle', 900); hiss(0.02, 0.03, 0, 5000); },
+  dice: () => { let t = 0; for (let i = 0; i < 12; i++) { hiss(0.035, 0.11, t, 1800 + (i * 977) % 2600, 900, 'bandpass'); tone(320 + (i * 137) % 420, 0.04, 0.05, t, 'square', 180); t += 0.085 - i * 0.003; } },
+  stop: () => { drum(0.2); seq([76, 83, 88], 0.05, 0.12, 'triangle', 0.02); cymbal(0.04, 0.02, 0.35); },
+  step: i => { tone(hz(67 + [0, 2, 4, 5, 7, 9, 11, 12][i % 8]), 0.09, 0.09, 0, 'triangle'); hiss(0.03, 0.05, 0, 900, 900, 'bandpass'); },
+  whistle: () => fanfare(2.4, () => { for (const [at, len] of [[0, 0.35], [0.48, 1.0]]) for (const n of [74, 77, 81]) { tone(hz(n), len, 0.05, at, 'square', hz(n + 0.4)); tone(hz(n), len, 0.04, at, 'sawtooth'); } hiss(1.6, 0.06, 0, 3000, 1200); for (let i = 0; i < 10; i++) hiss(0.09, 0.09 - i * 0.004, 1.3 + i * (0.19 - i * 0.008), 700, 500, 'bandpass'); }),
+  plus: () => { coins(6, 0.05); seq([72, 76, 79, 84], 0.06, 0.1, 'triangle'); },
+  bigplus: () => fanfare(1.8, () => { coins(18, 0.05, 0.25); for (const [n, at, len] of [[72, 0, 0.14], [72, 0.15, 0.14], [72, 0.3, 0.14], [79, 0.45, 0.6]]) horn(n, len, 0.07, at); cymbal(0.07, 0.45); drum(0.2, 0.45); }),
+  minus: () => { [63, 62, 61].forEach((n, i) => tone(hz(n), 0.2, 0.08, i * 0.2, 'sawtooth', hz(n - 0.6))); tone(hz(60), 0.7, 0.09, 0.6, 'sawtooth', hz(54)); drum(0.14, 0.6); },
+  card: () => { [72, 74, 76, 79, 81, 84, 86, 88, 91].forEach((n, i) => tone(hz(n), 0.35, 0.06, i * 0.032, 'sine')); hiss(0.45, 0.04, 0.2, 7000, 9000); },
+  buy: () => { hiss(0.07, 0.14, 0, 2500, 2500, 'bandpass'); tone(hz(96), 0.35, 0.08, 0.07, 'sine'); tone(hz(100), 0.45, 0.08, 0.13, 'sine'); coins(3, 0.035, 0.18); drum(0.14); },
+  mono: () => fanfare(3, () => { for (const [n, at, len] of [[67, 0, 0.16], [72, 0.18, 0.16], [76, 0.36, 0.16], [79, 0.54, 0.36], [76, 0.94, 0.18], [79, 1.14, 1.1]]) { horn(n, len, 0.07, at); drum(0.16, at); } horn(84, 1.1, 0.05, 1.14); cymbal(0.09, 1.14, 1.3); coins(12, 0.04, 1.2); }),
+  dest: () => fanfare(2.2, () => { roll(0.8, 0.09); for (const n of [72, 76, 79]) { horn(n, 0.16, 0.04, 0.85); horn(n + 5, 0.9, 0.04, 1.05); } drum(0.25, 0.85); drum(0.25, 1.05); cymbal(0.09, 1.05, 1.0); }),
+  tanuki: () => fanfare(2.2, () => { [55, 58, 54, 61, 55].forEach((n, i) => { tone(hz(n), 0.24, 0.11, i * 0.17, 'square', hz(n - 3)); tone(hz(n - 12), 0.24, 0.1, i * 0.17, 'triangle'); }); for (const [at, f] of [[0.9, 240], [1.08, 300], [1.26, 190], [1.6, 190]]) { tone(f, 0.16, 0.2, at, 'sine', f * 0.55); hiss(0.05, 0.07, at, 700, 700, 'bandpass'); } }),
+  win: () => fanfare(2.8, () => { roll(0.45, 0.07); for (const [n, at, len] of [[72, 0.45, 0.13], [72, 0.6, 0.13], [72, 0.75, 0.13], [72, 0.9, 0.38], [68, 1.3, 0.34], [70, 1.66, 0.34], [72, 2.02, 0.2], [70, 2.24, 0.1], [72, 2.36, 0.8]]) { horn(n, len, 0.055, at); horn(n + 4, len, 0.035, at); horn(n + 7, len, 0.035, at); drum(0.13, at); } cymbal(0.09, 2.36, 1.2); }),
+  news: () => fanfare(1.6, () => { [76, 80, 83, 88].forEach((n, i) => { tone(hz(n), 0.6, 0.1, i * 0.2, 'sine'); tone(hz(n + 12), 0.35, 0.03, i * 0.2, 'sine'); }); }),
+  fly: () => { tone(220, 1.1, 0.07, 0, 'sine', 1800); tone(226, 1.1, 0.04, 0.03, 'triangle', 1850); hiss(1.2, 0.09, 0, 400, 6000, 'bandpass'); seq([88, 91, 96], 0.07, 0.05, 'sine', 1.0); },
+  turn: () => { tone(880, 0.12, 0.08); tone(1318, 0.22, 0.08, 0.09); tone(1760, 0.3, 0.05, 0.18); },
+  settle: () => fanfare(3, () => { for (const [n, at, len] of [[72, 0, 0.18], [76, 0.2, 0.18], [79, 0.4, 0.18], [84, 0.6, 0.5], [81, 1.15, 0.2], [84, 1.4, 1.0]]) { horn(n, len, 0.06, at); drum(0.12, at); } cymbal(0.08, 1.4, 1.2); coins(24, 0.04, 1.5); }),
+  finale: () => fanfare(5, () => { roll(1.0, 0.09); for (const [n, at, len] of [[67, 1.0, 0.2], [72, 1.22, 0.2], [76, 1.44, 0.2], [79, 1.66, 0.6], [76, 2.34, 0.2], [79, 2.56, 0.6], [84, 3.24, 1.6]]) { horn(n, len, 0.065, at); horn(n - 5, len, 0.035, at); drum(0.15, at); } cymbal(0.1, 1.66); cymbal(0.11, 3.24, 1.8); coins(30, 0.035, 3.4); }),
+  up: () => { tone(600, 0.7, 0.025, 0, 'sine', 2100); hiss(0.6, 0.02, 0, 2000, 6000, 'bandpass'); },
+  bang: (r, k) => { tone(135, 0.6, clamp(r * 0.6, 0.09, 0.26), 0, 'triangle', 36); hiss(0.7, clamp(r * 0.3, 0.04, 0.12), 0, 900, 200, 'lowpass'); for (let i = 0; i < 8; i++) hiss(0.03, 0.03, 0.15 + i * 0.07 + (i % 3) * 0.02, 5000); },
 };
+
+// ---------- 場面の曲 ----------
+let special = null;                                     // いっとき流す曲（到着など）
+const cue = (k, sec) => { special = { k, until: now() + sec * 1000 }; };
+function music() {
+  let k = 'title'; const s = S();
+  if (screen === 'game' && s) {
+    const m = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3][V.mi];
+    k = m >= 4 && m <= 6 ? 'rail' : m >= 7 && m <= 9 ? 'summer' : m === 10 || m === 11 ? 'autumn' : 'winter';
+    if (me >= 0 && V.tanuki === me) k = 'tanuki';
+    if (me >= 0 && s.phase === 'shop' && s.turn === me && !busy() && !shopHidden) k = 'shop';
+    if (s.phase === 'settle' || s.phase === 'over') k = 'trio';
+    if (special && now() < special.until) k = special.k;
+  }
+  AOBGM.set(k);
+}
 
 // ---------- 部屋と旅 ----------
 let room = ROOM.fresh(), pos = 0, pred = [], screen = 'title', me = -1, sentQ = -1, pick = null, waitKey = '', waitAt = 0, thinkQ = '', thinkAt = 0, key = '', lobbyKey = '', shopHidden = false, finShown = false;
@@ -72,26 +118,26 @@ function show() {
     const c = o.s != null ? CAST[s.seats[o.s].char] : null;
     if (o.e === 'begin') banStep({ title: '出発進行！', text: `${s.cfg.years}年の旅がはじまります。\nみんな、福井駅からスタートです。`, char: s.seats[0].char, mv: 'wave' }, 2600, () => { snd.whistle(); });
     else if (o.e === 'month') { const m = o.m, y = o.year; step({ dur: m === 4 ? 1600 : 700, start: () => { V.mi = (m + 8) % 12; V.year = y; if (m === 4) banner({ title: `${y}年目のはじまり`, text: y === s.cfg.years ? 'いよいよ最後の1年です！' : '4月です。今年も旅に出よう。', color: '#b8f27a' }); else toast(`${m}月になりました`); }, end: () => banner(null) }); }
-    else if (o.e === 'dest') { const n = M.nodes[o.node]; step({ dur: 2200, start: () => { V.dest = o.node; camMode = 'dest'; banner({ title: `次の目的地は「${n.name}」！`, text: `${n.area}　一番のりの賞金 ${fmt(S().bonus)}`, color: '#ff5f8d' }); snd.news(); }, end: () => { banner(null); camMode = 'follow'; } }); }
+    else if (o.e === 'dest') { const n = M.nodes[o.node]; step({ dur: 2200, start: () => { V.dest = o.node; camMode = 'dest'; banner({ title: `次の目的地は「${n.name}」！`, text: `${n.area}　一番のりの賞金 ${fmt(S().bonus)}`, color: '#ff5f8d' }); snd.dest(); }, end: () => { banner(null); camMode = 'follow'; } }); }
     else if (o.e === 'roll') step({ dur: 1150, start: () => { nearby(o.s); dice = { vals: o.dice, t0: now() }; snd.dice(); }, update: u => { if (u > 0.62 && dice && !dice.done) { dice.done = true; snd.stop(); } }, end: () => { dice = null; } });
     else if (o.e === 'walk') { const p = o.path, n = p.length - 1; if (!n) continue; let last = 0; step({ dur: Math.min(3200, 190 * n), skip: false, start: () => { nearby(o.s); V.path = p; V.tok[o.s].moving = true; }, update: u => { const f = u * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); q.lift = Math.sin(v * Math.PI) * 9; if (Math.floor(f) > last) { last = Math.floor(f); snd.step(last); } }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.lift = 0; q.moving = false; V.path = null; } }); }
     else if (o.e === 'fly') step({ dur: 1500, start: () => { nearby(o.s); snd.fly(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 130; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; } });
     else if (o.e === 'swap') step({ dur: 1300, start: () => { nearby(o.s); snd.fly(); for (const i of [o.s, o.to]) V.tok[i].from = { x: V.tok[i].x, y: V.tok[i].y }; }, update: u => { for (const [i, j] of [[o.s, o.to], [o.to, o.s]]) { const q = V.tok[i], b = V.tok[j].from; q.x = mix(q.from.x, b.x, u); q.y = mix(q.from.y, b.y, u); q.lift = Math.sin(u * Math.PI) * 90; } } });
-    else if (o.e === 'money') { const why = o.why, v = o.v; step({ dur: why === 'blue' || why === 'red' ? 900 : why === 'give' ? 120 : 450, start: () => { V.money[o.s] += v; floatAt(o.s, (v >= 0 ? '+' : '') + money(v), v >= 0 ? '#8ff0ff' : '#ff9db4'); if (why === 'blue' || why === 'mallet' || why === 'gift' || why === 'hat') snd.plus(); else if (why === 'red') snd.minus(); if (why === 'full') toast('カードが持ちきれないので、お金になりました'); key = ''; } }); }
+    else if (o.e === 'money') { const why = o.why, v = o.v; step({ dur: why === 'blue' || why === 'red' ? 900 : why === 'give' ? 120 : 450, start: () => { V.money[o.s] += v; floatAt(o.s, (v >= 0 ? '+' : '') + money(v), v >= 0 ? '#8ff0ff' : '#ff9db4'); if (why === 'blue' || why === 'mallet' || why === 'gift' || why === 'hat') { if (v >= 10000) snd.bigplus(); else snd.plus(); } else if (why === 'red') snd.minus(); if (why === 'full') toast('カードが持ちきれないので、お金になりました'); key = ''; } }); }
     else if (o.e === 'card') { const d = E.CARDS[o.card]; if (mine(o.s)) banStep({ title: `「${d.name}」を手に入れた`, text: d.desc, color: '#ffc93c', card: true }, 2000, snd.card); else step({ dur: 800, start: () => { toast(`${label(o.s)}さんは カードを手に入れた`); snd.card(); } }); }
     else if (o.e === 'use') { const d = E.CARDS[o.card]; banStep({ title: `${label(o.s)}さんの「${d.name}」`, text: o.to >= 0 ? `相手：${label(o.to)}さん` : d.desc, color: '#ffc93c', char: s.seats[o.s].char, mv: 'point' }, 1700, () => { nearby(o.s); snd.card(); }); }
     else if (o.e === 'guard') banStep({ title: 'りんごのお守りが光った！', text: `${label(o.s)}さんは守られました。`, char: s.seats[o.s].char, mv: 'cheer', color: '#b8f27a' }, 1800, snd.card);
-    else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ dur: 3800, start: () => { nearby(o.s); AOBGM.set('star'); snd.win(); HANABI.start({ level: 1, fast: P.fast, calm, col: c.col, cast: s.seats.map((x, i) => ({ char: x.char, win: i === o.s })), title: `${n.name}に一番のり！`, up: snd.up, bang: snd.bang }); }, update: () => {}, end: () => { HANABI.stop(); } }); banStep({ title: `${label(o.s)}さん、${n.name}にとうちゃく！`, text: `${CAST[s.seats[o.s].char].name}「${WORDS.arrive[s.seats[o.s].char]}」\n賞金 ${fmt(o.v)}`, char: s.seats[o.s].char, mv: 'jump' }, 2800, () => { AOBGM.set('rail'); }); }
+    else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ dur: 3800, start: () => { nearby(o.s); cue('star', 7 * (P.fast ? 0.5 : 1)); snd.win(); HANABI.start({ level: 1, fast: P.fast, calm, col: c.col, cast: s.seats.map((x, i) => ({ char: x.char, win: i === o.s })), title: `${n.name}に一番のり！`, up: snd.up, bang: snd.bang }); }, update: () => {}, end: () => { HANABI.stop(); } }); banStep({ title: `${label(o.s)}さん、${n.name}にとうちゃく！`, text: `${CAST[s.seats[o.s].char].name}「${WORDS.arrive[s.seats[o.s].char]}」\n賞金 ${fmt(o.v)}`, char: s.seats[o.s].char, mv: 'jump' }, 2800); }
     else if (o.e === 'tanuki') { const from = o.from; step({ dur: 2600, start: () => { V.tanuki = o.s; nearby(o.s); banner({ title: `こまったぬきが ${label(o.s)}さんに！`, text: (from >= 0 ? 'うつされちゃった！\n' : '目的地からいちばん遠いので…\n') + `${CAST[s.seats[o.s].char].name}「${WORDS.tanuki[s.seats[o.s].char]}」`, tanuki: true, color: '#b9824a' }); snd.tanuki(); }, end: () => banner(null) }); }
     else if (o.e === 'prank') { let title = 'こまったぬきの いたずら', text = ''; if (o.k === 'gift') { title = 'こまったぬきの 恩返し？'; text = `木の実を売ったお金をくれました。\n+${fmt(o.v)}`; } else if (o.k === 'big') { title = '大ダヌキに ばけた！'; text = `おなかいっぱい食べて、請求書は${label(o.s)}さんに。\n−${fmt(o.v)}`; } else if (o.k === 'card') text = `「${E.CARDS[o.card].name}」を葉っぱに変えちゃった！`; else if (o.k === 'sell') text = `「${M.props[o.id].name}」を勝手に半額で売っちゃった！\n+${fmt(o.v)}`; else text = `${label(o.s)}さんの名前で、\n${WORDS.waste[o.thing]}！\n−${fmt(o.v)}`; banStep({ title, text, tanuki: o.k === 'big' ? 'big' : true, color: '#b9824a' }, 3000, () => { nearby(o.s); V.big = o.k === 'big'; snd.tanuki(); }); }
     else if (o.e === 'news') banStep({ title: o.title, text: o.text + '\n' + (o.to != null ? `${label(o.to)}さんへ` : o.ch.map(([i, v]) => `${label(i)}さん ${v > 0 ? '+' : ''}${money(v)}`).join('\n')), color: '#8fd3ff', char: o.who, mv: 'dance' }, 3200, snd.news);
     else if (o.e === 'forced') banStep({ title: 'お金がたりない！', text: `${label(o.s)}さんは、物件${o.ids.length}つを半額で手放しました。\n${o.ids.slice(0, 4).map(i => M.props[i].name).join('、')}${o.ids.length > 4 ? ' など' : ''}`, color: '#ff4d62', char: s.seats[o.s].char, mv: 'cry' }, 2600, snd.minus);
-    else if (o.e === 'buy') { const q = M.props[o.id]; step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${label(o.s)}さんが「${q.name}」を買いました`); key = ''; } }); if (o.mono) banStep({ title: `${M.nodes[q.st].name}を独占！`, text: `${label(o.s)}さんの収益が、この駅は2倍になります。`, char: s.seats[o.s].char, mv: 'cheer' }, 2400, snd.win); }
+    else if (o.e === 'buy') { const q = M.props[o.id]; step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${label(o.s)}さんが「${q.name}」を買いました`); key = ''; } }); if (o.mono) banStep({ title: `${M.nodes[q.st].name}を独占！`, text: `${label(o.s)}さんの収益が、この駅は2倍になります。`, char: s.seats[o.s].char, mv: 'cheer' }, 2400, snd.mono); }
     else if (o.e === 'bought') step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= E.CARDS[o.card].price; snd.buy(); toast(`${label(o.s)}さんが カードを買いました`); } });
     else if (o.e === 'shop') step({ dur: mine(o.s) ? 100 : 500, start: () => { nearby(o.s); shopHidden = false; } });
     else if (o.e === 'away') toast(label(o.s) + 'さんは「おまかせ」中です');
     else if (o.e === 'back') toast(label(o.s) + 'さんがもどりました');
-    else if (o.e === 'settle') step({ dur: 1200, start: () => { banner({ title: `${o.year}年目の決算！`, text: '物件の収益が入ります。', color: '#ffe27a' }); snd.win(); AOBGM.set('trio'); }, end: () => { banner(null); finShown = false; } });
+    else if (o.e === 'settle') step({ dur: 1200, start: () => { banner({ title: `${o.year}年目の決算！`, text: '物件の収益が入ります。', color: '#ffe27a' }); snd.settle(); }, end: () => { banner(null); finShown = false; } });
     else if (o.e === 'over') step({ dur: 100, start: () => { finShown = false; } });
   }
   s.out = []; key = '';
@@ -284,7 +330,7 @@ function settleView() {
   const ok = btn('main', last.year >= s.cfg.years ? '最終結果へ' : '次の年へ', () => { $('settle').classList.remove('on'); play('n'); }); const row = el('div', 'row sticky'); row.append(btn('sub', '地図を見る', () => $('settle').classList.remove('on')), ok); if (me >= 0 && !s.seats[me].ok) B.append(row); $('settle').classList.add('on'); B.scrollTop = 0;
 }
 function fin() {
-  const s = S(), B = $('finBox'), rk = E.rank(s); head(B, '最終結果'); AOBGM.set('trio'); AOBGM.drums(2); snd.win(); burst(5);
+  const s = S(), B = $('finBox'), rk = E.rank(s); head(B, '最終結果'); AOBGM.drums(2); snd.finale(); burst(5);
   const list = el('div', 'two'); rk.forEach((i, n) => { const d = el('div', 'r' + (n ? '' : ' first')), p = s.seats[i]; const sp = el('span', '', label(i)); sp.append(el('i', '', `到着${p.stat.dest}回`), el('i', '', `いたずら${p.stat.prank}回`)); d.append(el('div', 'n', String(n + 1)), avatar(p.char, 52, 56, 0.44, n === 0 ? 'cheer' : n === 3 ? 'cry' : 'wave', n === 0 ? 'joy' : n === 3 ? 'cry' : 'n'), sp, el('b', '', money(E.assets(s, i)))); list.append(d); }); B.append(list);
   const a = s.seats[rk[0]].char, z = s.seats[rk[3]].char, q = el('p', 'c', `${CAST[a].name}「${WORDS.win[a]}」`); q.style.cssText = 'color:#ffe27a;margin-top:6px'; const q2 = el('p', 'c', `${CAST[z].name}「${WORDS.last[z]}」`); q2.style.color = '#b9c4ff'; B.append(q, q2);
   const r = el('div', 'row sticky'); r.append(btn('sub', 'おわる', () => leave()), btn('sub', '地図を見る', () => { $('fin').classList.remove('on'); camMode = 'all'; key = ''; }), btn('main', 'もう一回', () => { $('fin').classList.remove('on'); if (link.local) solo(); else act(['N', room.game], false); })); B.append(r); $('fin').classList.add('on'); B.scrollTop = 0;
@@ -292,7 +338,7 @@ function fin() {
 }
 
 // ---------- 画面の移り変わり ----------
-function go(n) { screen = n; for (const x of ['title', 'join', 'lobby']) $(x).classList.toggle('on', x === n); $('game').classList.toggle('on', n === 'game'); if (n !== 'game') { for (const x of ['shop', 'hand', 'settle', 'fin', 'menu', 'help']) $(x).classList.remove('on'); clearSteps(); } key = ''; lobbyKey = ''; cam.ready = false; if (n === 'game') { awake(); AOBGM.set('rail'); AOBGM.drums(0); } else { AOBGM.set('lantern'); AOBGM.drums(0); } if (n === 'title') title(); }
+function go(n) { screen = n; for (const x of ['title', 'join', 'lobby']) $(x).classList.toggle('on', x === n); $('game').classList.toggle('on', n === 'game'); if (n !== 'game') { for (const x of ['shop', 'hand', 'settle', 'fin', 'menu', 'help']) $(x).classList.remove('on'); clearSteps(); } key = ''; lobbyKey = ''; cam.ready = false; special = null; if (n === 'game') awake(); AOBGM.drums(0); if (n === 'title') title(); }
 function begin() { me = mySeat(); if (me < 0) return; go('game'); const s = S(); V.tok = []; syncV(); if (s.out.length) { V.actor = 0; camMode = 'follow'; } }
 let lock = null; async function awake() { try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) { lock = null; } }
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (screen === 'game') awake(); link.poke(); if (ac && ac.state !== 'running') ac.resume().catch(() => {}); });
@@ -392,7 +438,7 @@ function sparks(dt) {
 }
 
 let lt = now(); function frame() {
-  requestAnimationFrame(frame); const n = now(), dt = Math.min(0.05, (n - lt) / 1000); if (dt < 0.012) return; lt = n; const t = n / 1000;
+  requestAnimationFrame(frame); const n = now(), dt = Math.min(0.05, (n - lt) / 1000); if (dt < 0.012) return; lt = n; const t = n / 1000; music();
   try { pump(); if (screen === 'game' || screen === 'lobby') sync(); } catch (e) { if (DEV) { console.error(e); window.__err = String(e && e.stack || e); } }
   camera(dt);
   g.setTransform(D, 0, 0, D, 0, 0); f.setTransform(D, 0, 0, D, 0, 0); f.clearRect(0, 0, W, H);
@@ -407,5 +453,5 @@ $('ver').textContent = 'ver.' + VER;
 size(); go('title'); requestAnimationFrame(frame);
 const redraw = () => { key = ''; lobbyKey = ''; }; if (document.fonts && document.fonts.load) document.fonts.load('800 20px "Kaisei Decol"', '福井').then(redraw).catch(() => {});
 { const m = location.hash.match(/[#&]r=(\d{4})/); if (m) { history.replaceState(null, '', location.pathname + location.search); hashRoom = m[1]; if (P.name && API) enter($('jGo'), m[1]); else $('msg').textContent = `なまえとキャラを決めて「部屋にはいる」を押してください（番号 ${m[1]}）`; } }
-if (DEV) window.__game = { show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); } };
+if (DEV) window.__game = { snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); } };
 })();
