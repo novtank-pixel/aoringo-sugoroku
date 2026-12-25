@@ -20,8 +20,8 @@ const CARDS = [
   { key: 'turtle', name: 'のろのろ亀', desc: '相手ひとりの次のさいころが、1か2になる', price: 2500, w: 9, foe: true },
   { key: 'hat', name: 'おすそわけ帽子', desc: 'みんなから、お金を少しずつもらう', price: 3000, w: 8 },
   { key: 'half', name: '半額はんこ', desc: '次に買う物件1つが半額になる', price: 3000, w: 8 },
-  { key: 'charm', name: 'りんごのお守り', desc: '持っているだけで、赤マスやタヌキのいたずらを1回ふせぐ', price: 2500, w: 9, keep: true },
-  { key: 'leaf', name: 'おしつけ木の葉', desc: 'ついてきたタヌキを、好きな相手におくる', price: 4000, w: 8, foe: true },
+  { key: 'charm', name: 'りんごのお守り', desc: '持っているだけで、赤マスや影の大王のいたずらを1回ふせぐ', price: 2500, w: 9, keep: true },
+  { key: 'leaf', name: 'おしつけ王冠', desc: 'ついてきた影の大王を、好きな相手におくる', price: 4000, w: 8, foe: true },
   { key: 'bell', name: '入れかえの鈴', desc: '相手ひとりと、いる場所を入れかえる', price: 7000, w: 4, foe: true },
   { key: 'mallet', name: '打ち出の小づち', desc: '振ると、お金が出てくる', price: 0, w: 8 },
 ];

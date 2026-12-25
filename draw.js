@@ -1,4 +1,4 @@
-// てつたびナイト：地図・駅・コマ・タヌキの絵。全部この作品のために描いた物。計算には関わらない
+// てつたびナイト：地図・駅・コマ・影の大王の絵。計算には関わらない
 window.TDRAW = (() => {
 'use strict';
 const TAU = Math.PI * 2, M = window.TMAP, FONT = '"Kaisei Decol","Hiragino Mincho ProN","Noto Serif JP",serif';
@@ -9,23 +9,27 @@ const oval = (g, x, y, a, b, r = 0) => { g.beginPath(); g.ellipse(x, y, a, b, r,
 function txt(g, s, x, y, z, col, al = 'center', max) { g.font = `800 ${z}px ${FONT}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillStyle = col; if (max) g.fillText(s, x, y, max); else g.fillText(s, x, y); }
 function outlined(g, s, x, y, z, col, edge = 'rgba(8,14,44,.92)') { g.font = `800 ${z}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = z * 0.3; g.strokeStyle = edge; g.strokeText(s, x, y); g.fillStyle = col; g.fillText(s, x, y); }
 
-// こまったぬき：足もとが (x, y)、背の高さ約 90*z。葉っぱを頭にのせた、下がりまゆの子だぬき。big＝大きくばけた姿
+// 影の大王（ナイトランのボス）：足もとが (x, y)、背の高さ約 100*z。big＝怒って巨大化した姿
 function tanuki(g, x, y, z, t = 0, big = false) {
-  g.save(); g.translate(x, y + Math.sin(t * 5) * 2 * z); g.scale(z, z);
-  const fur = big ? '#7a4a78' : '#b9824a', dark = big ? '#43264a' : '#5c3a22', belly = big ? '#e8d2ee' : '#f4dcb0';
-  g.save(); g.translate(24, -20); g.rotate(-0.55 + Math.sin(t * 4) * 0.14); g.fillStyle = fur; oval(g, 14, 0, 21, 12); g.fillStyle = dark; oval(g, 27, 0, 8, 10); oval(g, 12, 0, 4, 11.4); g.restore();   // しっぽ
-  g.fillStyle = dark; oval(g, -13, -3, 10, 5); oval(g, 13, -3, 10, 5);
-  g.fillStyle = fur; oval(g, 0, -24, 26, 24); g.fillStyle = belly; oval(g, 0, -20, 16, 16);
-  g.fillStyle = dark; g.beginPath(); g.arc(0, -20, 3, 0, TAU); g.fill();
-  g.fillStyle = fur; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 9, -70); g.lineTo(s * 30, -78); g.lineTo(s * 26, -52); g.fill(); g.fillStyle = dark; g.beginPath(); g.moveTo(s * 15, -69); g.lineTo(s * 26, -73); g.lineTo(s * 23, -59); g.fill(); g.fillStyle = fur; }
-  oval(g, 0, -54, 30, 23); g.fillStyle = belly; oval(g, 0, -45, 17, 12);
-  g.fillStyle = dark; oval(g, -13, -56, 11, 9, 0.45); oval(g, 13, -56, 11, 9, -0.45);
-  g.fillStyle = '#fff'; oval(g, -11.5, -55, 4.6, 5.6); oval(g, 11.5, -55, 4.6, 5.6); g.fillStyle = '#1c1030'; circ(g, -10.5, -53.5, 2.8); circ(g, 10.5, -53.5, 2.8);
-  g.strokeStyle = dark; g.lineWidth = 2.6; g.lineCap = 'round'; g.beginPath(); g.moveTo(-20, -66); g.lineTo(-8, big ? -61 : -70); g.moveTo(20, -66); g.lineTo(8, big ? -61 : -70); g.stroke();   // 下がりまゆ
-  g.fillStyle = '#2a1830'; oval(g, 0, -47, 4.6, 3.4);
-  g.lineWidth = 2; g.beginPath(); if (big) { g.arc(0, -42, 7, 0.1, Math.PI - 0.1); } else { g.moveTo(-6, -39); g.quadraticCurveTo(-3, -42, 0, -39); g.quadraticCurveTo(3, -36, 6, -39); } g.stroke();
-  g.save(); g.translate(2, -78); g.rotate(0.25 + Math.sin(t * 3) * 0.12); g.fillStyle = '#63c24a'; g.beginPath(); g.moveTo(-17, 2); g.quadraticCurveTo(-4, -18, 18, -5); g.quadraticCurveTo(4, 12, -17, 2); g.fill(); g.strokeStyle = '#2f7a2a'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-17, 2); g.lineTo(12, -5); g.stroke(); g.restore();
-  if (!big) { g.fillStyle = 'rgba(150,215,255,.95)'; const u = (t * 0.9) % 1; oval(g, 30, -62 + u * 12, 3 * (1 - u * 0.4), 4.5 * (1 - u * 0.4)); }
+  const k = z * 0.4 * (big ? 1.12 : 1), wv = i => Math.sin(t * 3 + i) * 5, eye = big ? '#ff6b6b' : '#ffe9a8';
+  const glow = (col, gx, gy, r, al) => { const q = g.createRadialGradient(gx, gy, 0, gx, gy, r); q.addColorStop(0, col); q.addColorStop(1, col + '00'); g.save(); g.globalAlpha *= al; g.fillStyle = q; circ(g, gx, gy, r); g.restore(); };
+  const grad = (y0, y1, ...s) => { const q = g.createLinearGradient(0, y0, 0, y1); s.forEach((c, i) => q.addColorStop(i / (s.length - 1), c)); return q; };
+  const poly = (...p) => { g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.fill(); };
+  g.save(); g.translate(x, y + Math.sin(t * 2.4) * 4 * z); g.scale(k, k); g.lineCap = 'round';
+  glow(big ? '#ff3a6a' : '#8a4aff', 0, -115, 170 + Math.sin(t * 5) * 8, 0.55);
+  g.fillStyle = grad(-230, 0, big ? '#6a1f5a' : '#4a2a86', '#1c0e3c', '#08040f'); g.beginPath(); g.moveTo(-86, 0);
+  for (let i = 0; i < 8; i++) g.quadraticCurveTo(-76 + i * 21.5, -16 + wv(i), -64 + i * 21.5, 2 + wv(i + 2) * 0.5);
+  g.quadraticCurveTo(94, -120, 52, -176); g.quadraticCurveTo(0, -226, -52, -176); g.quadraticCurveTo(-94, -120, -86, 0); g.fill();
+  g.strokeStyle = big ? 'rgba(255,120,160,.9)' : 'rgba(190,130,255,.85)'; g.lineWidth = 5; g.stroke();
+  g.fillStyle = grad(-250, -186, '#fff0b0', '#e0a83a', '#9a6a1c'); poly(-42, -188, -52, -238, -24, -214, 0, -252, 24, -214, 52, -238, 42, -188);
+  g.fillStyle = '#ff5f8d'; circ(g, 0, -204, 7); g.fillStyle = '#8fd3ff'; circ(g, -24, -201, 5); circ(g, 24, -201, 5);
+  for (const s of [-1, 1]) {
+    glow(big ? '#ff5a5a' : '#ffd45a', s * 22, -142, 40, 0.85);
+    g.fillStyle = eye; g.beginPath(); g.moveTo(s * 40, -156); g.quadraticCurveTo(s * 24, -152, s * 7, -137); g.quadraticCurveTo(s * 20, -122, s * 37, -133); g.fill();
+    g.fillStyle = '#2a0f3f'; circ(g, s * 21, -139, 4.6);
+  }
+  g.fillStyle = big ? '#ff9a6a' : '#7a55b8'; oval(g, 0, -99, big ? 25 : 16, big ? 17 + Math.sin(t * 9) * 3 : 6);
+  if (big) { g.fillStyle = '#fff'; poly(-19, -110, -12, -96, -6, -113); poly(19, -110, 12, -96, 6, -113); }
   g.restore();
 }
 
@@ -95,7 +99,7 @@ function map(g, cam, W, H, S, v, t) {
     const p = v.tok[i], l = at.get(Math.round(p.x) + ',' + Math.round(p.y)), k = l.indexOf(i), ox = (k - (l.length - 1) / 2) * 22 * s, x = p.x + ox, y = p.y + 5 - (p.lift || 0);
     g.fillStyle = 'rgba(0,0,0,.35)'; oval(g, x, p.y + 7, 14 * s, 5.5 * s); g.fillStyle = COL[i]; oval(g, x, y + 2, 14 * s, 6 * s); g.strokeStyle = '#fff'; g.lineWidth = 1.8; g.beginPath(); g.ellipse(x, y + 2, 14 * s, 6 * s, 0, 0, TAU); g.stroke();
     window.HAI.who(g, p.char, x, y, 0.36 * s, i === v.actor ? (p.moving ? 'jump' : 'idle') : 'idle', (t * 1.4) % 1.3, t + i, v.tanuki === i ? 'worry' : i === v.actor ? 'joy' : 'n');
-    if (v.tanuki === i) tanuki(g, x + 25 * s, y + 3, 0.34 * s, t, v.big);
+    if (v.tanuki === i) tanuki(g, x + 34 * s, y + 4, 0.52 * s, t, v.big);
     if (i === v.actor && !p.moving) { const ay = y - 50 * s - Math.abs(Math.sin(t * 5)) * 5; g.fillStyle = COL[i]; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 9 * s, ay - 10 * s); g.lineTo(x + 9 * s, ay - 10 * s); g.lineTo(x, ay); g.closePath(); g.fill(); g.stroke(); }
   }
   for (const f of v.floats) { const u = (performance.now() - f.t0) / 1400; if (u >= 0 && u < 1) { g.globalAlpha = u > 0.7 ? (1 - u) / 0.3 : 1; outlined(g, f.text, f.x, f.y - 46 * s - u * 40 / cam.z, 19 / cam.z, f.col); g.globalAlpha = 1; } }
