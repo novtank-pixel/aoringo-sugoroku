@@ -1,5 +1,5 @@
 // てつたびナイト：部屋。出来事の列を中継係とやりとりし、順番どおりに旅へ流す。
-// 出来事：['H',種] ['J',id,名前,キャラ] ['L',id] ['O',年数,強さ] ['S',何回目] ['N',何回目] ['M',id,ひとこと] ['T',id,席,名前]  と、旅の出来事 [番,席,種類,…]
+// 出来事：['H',種] ['V',版] ['J',id,名前,キャラ] ['L',id] ['O',年数,強さ] ['S',何回目] ['N',何回目] ['M',id,ひとこと] ['T',id,席,名前]  と、旅の出来事 [番,席,種類,…]
 (function (root) {
 'use strict';
 const E = root.TETSU, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -10,12 +10,12 @@ function feed(R, ev) {                               // 通ったら true
   if (k === 'H') { R.seed = String(ev[1]); return true; }
   if (k === 'J') { const p = R.people.find(x => x.id === ev[1]); if (R.S) return false; const name = String(ev[2]).slice(0, 8), char = Math.max(0, Math.min(6, ev[3] | 0)); if (p) { p.name = name; p.char = char; return true; } if (R.people.length >= 4) return false; R.people.push({ id: String(ev[1]), name, char }); return true; }
   if (k === 'L') { if (R.S) return false; const n = R.people.length; R.people = R.people.filter(x => x.id !== ev[1]); return R.people.length < n; }
-  if (k === 'O') { if (R.S) return false; R.opt = { years: [1, 2, 3, 5].includes(ev[1]) ? ev[1] : 1, level: [0, 1, 2].includes(ev[2]) ? ev[2] : 1 }; return true; }
+  if (k === 'O') { if (R.S) return false; R.opt = { years: [1, 2, 3, 5, 10].includes(ev[1]) ? ev[1] : 1, level: [0, 1, 2].includes(ev[2]) ? ev[2] : 1 }; return true; }
   if (k === 'S') { if (R.S || ev[1] !== R.game + 1 || !R.people.length) return false; R.game++; R.S = E.start(R.seed + '#' + R.game, R.people, R.opt); return true; }
   if (k === 'N') { if (!R.S || R.S.phase !== 'over' || ev[1] !== R.game) return false; R.S = null; return true; }
   // 途中から：コンピューターか「おまかせ」の席に、人が入る ['T', id, 席, 名前]
   if (k === 'T') { const q = R.S && R.S.seats[ev[2]]; if (!q || !(q.cpu || q.away) || R.S.seats.some(x => x.id === ev[1])) return false; const old = R.people.find(x => x.id && x.id === q.id), name = String(ev[3]).slice(0, 8); if (old) { old.id = String(ev[1]); old.name = name; } else R.people.push({ id: String(ev[1]), name, char: q.char }); q.id = String(ev[1]); q.name = name; q.cpu = false; q.away = false; return true; }
-  if (k === 'M') return true;
+  if (k === 'M' || k === 'V') return true;         // ひとこと・部屋を作った版（版がちがう人は、画面の側で入れないようにする）
   return !!R.S && E.apply(R.S, ev);
 }
 

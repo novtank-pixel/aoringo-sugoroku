@@ -2,14 +2,14 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 9, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const VER = 10, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? '/api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const btn = (cls, text, f) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', () => { snd.tap(); f(b); }); return b; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, u) => a + (b - a) * u, now = () => performance.now();
-const money = v => fmt(v).replace(/円$/, '');
+const money = v => fmt(v).replace(/円$/, ''), MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3], stars = lv => lv ? ' ' + '★'.repeat(lv) : '';
 
 // ---------- 端末に残すもの ----------
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 保存できなくても遊べる */ } };
@@ -39,6 +39,7 @@ const horn = (n, d, v, delay = 0) => { tone(hz(n), d, v, delay, 'sawtooth'); ton
 const drum = (v, delay = 0) => { tone(150, 0.18, v, delay, 'sine', 45); hiss(0.09, v * 0.5, delay, 1500); };
 const roll = (len, v, delay = 0) => { for (let t = 0; t < len; t += 0.045) hiss(0.04, v * (0.35 + 0.65 * t / len), delay + t, 2200); };
 const cymbal = (v, delay = 0, d = 0.9) => hiss(d, v, delay, 6000);
+const chime = (l, d, v, delay = 0) => l.forEach((n, i) => { tone(hz(n), 0.55, v, delay + i * d, 'sine'); tone(hz(n) * 2.76, 0.25, v * 0.25, delay + i * d, 'sine'); });   // すんだ鐘の音
 let ducking = 0;
 function fanfare(sec, f) { if (P.se) { AOBGM.duck(0.18); clearTimeout(ducking); ducking = setTimeout(() => AOBGM.duck(1), sec * 1000); } f(); }   // 大きな音の間は曲を小さくする
 const coins = (n, v, delay = 0) => { for (let i = 0; i < n; i++) { const t = delay + i * 0.055 + (i % 3) * 0.008; tone(hz(95 + (i * 5) % 9), 0.09, v, t, 'square'); tone(hz(100 + (i * 7) % 8), 0.14, v * 0.8, t + 0.012, 'sine'); } };
@@ -57,25 +58,48 @@ const snd = {
   dest: () => fanfare(2.2, () => { roll(0.8, 0.09); for (const n of [72, 76, 79]) { horn(n, 0.16, 0.04, 0.85); horn(n + 5, 0.9, 0.04, 1.05); } drum(0.25, 0.85); drum(0.25, 1.05); cymbal(0.09, 1.05, 1.0); }),
   tanuki: () => fanfare(3.2, () => { AOBGM.duck(0); tone(55, 2.2, 0.22, 0, 'sawtooth', 41); tone(82, 2.2, 0.14, 0, 'square', 61); hiss(1.8, 0.11, 0, 90, 700, 'lowpass'); for (const t of [0.15, 0.55, 0.95]) drum(0.3, t); for (const [n, at, len] of [[57, 1.2, 0.22], [56, 1.45, 0.22], [52, 1.7, 1.1]]) { horn(n, len, 0.09, at); horn(n + 6, len, 0.04, at); } cymbal(0.1, 1.7, 1.3); drum(0.3, 1.7); }),
   win: () => fanfare(2.8, () => { roll(0.45, 0.07); for (const [n, at, len] of [[72, 0.45, 0.13], [72, 0.6, 0.13], [72, 0.75, 0.13], [72, 0.9, 0.38], [68, 1.3, 0.34], [70, 1.66, 0.34], [72, 2.02, 0.2], [70, 2.24, 0.1], [72, 2.36, 0.8]]) { horn(n, len, 0.055, at); horn(n + 4, len, 0.035, at); horn(n + 7, len, 0.035, at); drum(0.13, at); } cymbal(0.09, 2.36, 1.2); }),
-  news: () => fanfare(1.6, () => { [76, 80, 83, 88].forEach((n, i) => { tone(hz(n), 0.6, 0.1, i * 0.2, 'sine'); tone(hz(n + 12), 0.35, 0.03, i * 0.2, 'sine'); }); }),
+  news: () => fanfare(1.6, () => chime([76, 80, 83, 88], 0.2, 0.09)),
   fly: () => { tone(220, 1.1, 0.07, 0, 'sine', 1800); tone(226, 1.1, 0.04, 0.03, 'triangle', 1850); hiss(1.2, 0.09, 0, 400, 6000, 'bandpass'); seq([88, 91, 96], 0.07, 0.05, 'sine', 1.0); },
   turn: () => { tone(880, 0.12, 0.08); tone(1318, 0.22, 0.08, 0.09); tone(1760, 0.3, 0.05, 0.18); },
   settle: () => fanfare(3, () => { for (const [n, at, len] of [[72, 0, 0.18], [76, 0.2, 0.18], [79, 0.4, 0.18], [84, 0.6, 0.5], [81, 1.15, 0.2], [84, 1.4, 1.0]]) { horn(n, len, 0.06, at); drum(0.12, at); } cymbal(0.08, 1.4, 1.2); coins(24, 0.04, 1.5); }),
   finale: () => fanfare(5, () => { roll(1.0, 0.09); for (const [n, at, len] of [[67, 1.0, 0.2], [72, 1.22, 0.2], [76, 1.44, 0.2], [79, 1.66, 0.6], [76, 2.34, 0.2], [79, 2.56, 0.6], [84, 3.24, 1.6]]) { horn(n, len, 0.065, at); horn(n - 5, len, 0.035, at); drum(0.15, at); } cymbal(0.1, 1.66); cymbal(0.11, 3.24, 1.8); coins(30, 0.035, 3.4); }),
   up: () => { tone(600, 0.7, 0.025, 0, 'sine', 2100); hiss(0.6, 0.02, 0, 2000, 6000, 'bandpass'); },
   bang: (r, k) => { tone(135, 0.6, clamp(r * 0.6, 0.09, 0.26), 0, 'triangle', 36); hiss(0.7, clamp(r * 0.3, 0.04, 0.12), 0, 900, 200, 'lowpass'); for (let i = 0; i < 8; i++) hiss(0.03, 0.03, 0.15 + i * 0.07 + (i % 3) * 0.02, 5000); },
+  // ここから、新しい場面の音
+  stamp: () => { drum(0.3); tone(hz(84), 0.16, 0.13, 0.03, 'triangle'); tone(hz(91), 0.3, 0.1, 0.1, 'sine'); },
+  fairy: () => { chime([84, 88, 91, 96, 100, 103], 0.07, 0.07); hiss(0.7, 0.04, 0.1, 8000, 11000); },
+  magic: () => { for (let i = 0; i < 14; i++) tone(hz(72 + i * 2 + (i % 3)), 0.3, 0.06, i * 0.045, 'sine'); hiss(0.8, 0.05, 0, 5000, 10000); chime([96], 0, 0.08, 0.65); },
+  shin: () => fanfare(1.7, () => { hiss(1.6, 0.22, 0, 500, 5200, 'bandpass'); tone(180, 1.5, 0.1, 0, 'sawtooth', 640); for (const n of [81, 85]) tone(hz(n), 0.45, 0.08, 0, 'square'); }),
+  jet: () => fanfare(2, () => { hiss(2.0, 0.24, 0, 300, 7000, 'bandpass'); tone(110, 1.9, 0.12, 0, 'sawtooth', 880); chime([79, 84, 88], 0.12, 0.08, 1.4); }),
+  ship: () => fanfare(1.8, () => { for (const [at, d] of [[0, 0.9], [1.0, 0.45]]) { tone(hz(45), d, 0.13, at, 'sawtooth'); tone(hz(52), d, 0.07, at, 'square'); tone(hz(33), d, 0.1, at, 'triangle'); } hiss(1.4, 0.03, 0, 600, 600, 'lowpass'); }),
+  good: () => seq([79, 84, 88], 0.08, 0.09, 'triangle'),
+  bad: () => { tone(hz(58), 0.22, 0.08, 0, 'sawtooth', hz(52)); tone(hz(52), 0.4, 0.08, 0.2, 'sawtooth', hz(46)); },
+  quest: () => { seq([76, 79, 82, 87], 0.09, 0.07, 'sine'); chime([94], 0, 0.04, 0.4); },
+  lvup: () => { seq([72, 76, 79, 84, 88], 0.06, 0.1, 'square', 0, 0.16); cymbal(0.04, 0.3, 0.4); hiss(0.1, 0.1, 0, 1200, 1200, 'bandpass'); },
+  chest: () => { hiss(0.25, 0.08, 0, 400, 1200, 'bandpass'); drum(0.16, 0.22); chime([84, 91], 0.1, 0.07, 0.3); },
+  sleep: () => seq([76, 72, 69, 64], 0.2, 0.06, 'sine', 0, 0.5),
+  cheer: () => fanfare(1.8, () => { for (let i = 0; i < 9; i++) hiss(0.25, 0.05, i * 0.12, 1500 + (i * 331) % 1600, 2600, 'bandpass'); for (const [n, at] of [[72, 0], [76, 0.15], [79, 0.3], [84, 0.45]]) horn(n, 0.3, 0.05, at); cymbal(0.06, 0.45); }),
+  trap: () => { tone(70, 0.6, 0.2, 0, 'sawtooth', 40); for (const n of [61, 67]) tone(hz(n), 0.7, 0.06, 0.05, 'square'); hiss(0.5, 0.08, 0, 200, 900, 'lowpass'); },
+  brake: () => { hiss(0.5, 0.26, 0, 4000, 1200, 'bandpass'); tone(900, 0.45, 0.1, 0, 'sawtooth', 300); },
+  eco: up => seq(up ? [72, 76, 79, 84] : [72, 68, 65, 60], 0.1, 0.08, 'triangle'),
+  sprint: () => fanfare(2.2, () => { roll(0.5, 0.08); for (const [n, at, len] of [[69, 0.5, 0.14], [72, 0.66, 0.14], [76, 0.82, 0.14], [81, 0.98, 0.8]]) { horn(n, len, 0.07, at); drum(0.18, at); } cymbal(0.09, 0.98, 1.1); }),
 };
 
 // ---------- 場面の曲 ----------
 let special = null;                                     // いっとき流す曲（到着など）
 const cue = (k, sec) => { special = { k, until: now() + sec * 1000 }; };
+const AREA_SONG = { '北海道': 'north', '東北': 'matsuri', '関東': 'city', '近畿': 'miyako', '中国': 'seto', '四国': 'seto', '九州': 'south', '沖縄': 'okinawa', '夢の国': 'dream' };   // 中部と福井は、季節の曲
 function music() {
   let k = 'title'; const s = S();
   if (screen === 'game' && s) {
-    const m = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3][V.mi];
+    const m = MONTHS[V.mi], tk = V.tok[me >= 0 ? me : V.actor], n = tk ? M.nodes[tk.at] : null;
     k = m >= 4 && m <= 6 ? 'rail' : m >= 7 && m <= 9 ? 'summer' : m === 10 || m === 11 ? 'autumn' : 'winter';
+    if (n && n.cruise) k = 'cruise'; else if (n && AREA_SONG[n.area]) k = AREA_SONG[n.area];
+    if (V.year === s.cfg.years && V.mi >= 9) k = 'sprint';
+    if (n && s.fest && s.fest.node === tk.at) k = 'live';
     if (me >= 0 && V.tanuki === me) k = 'tanuki';
     if (me >= 0 && s.phase === 'shop' && s.turn === me && !busy() && !shopHidden) k = 'shop';
+    if ((s.phase === 'game' || (s.phase === 'pick' && s.ask && (s.ask.kind === 'chest' || s.ask.kind === 'hl'))) && !busy()) k = 'game';
     if (s.phase === 'settle' || s.phase === 'over') k = 'trio';
     if (special && now() < special.until) k = special.k;
   }
@@ -84,17 +108,18 @@ function music() {
 
 // ---------- 部屋と旅 ----------
 let room = ROOM.fresh(), pos = 0, pred = [], screen = 'title', me = -1, sentQ = -1, pick = null, waitKey = '', waitAt = 0, thinkQ = '', thinkAt = 0, key = '', lobbyKey = '', shopHidden = false, finShown = false;
-const link = new ROOM.Link(API, { log: () => { if (link.local && link.log.some(e => e[0] === 'S')) store(SOLO, finished() ? null : { at: Date.now(), log: link.log }); }, net: (ok, why) => { $('net').classList.toggle('on', !ok); if (why === 'room') { toast('この部屋は、もう片付けられました'); leave(); } } });
+const link = new ROOM.Link(API, { log: () => { if (link.local && link.log.some(e => e[0] === 'S')) store(SOLO, finished() ? null : { at: Date.now(), v: VER, log: link.log }); }, net: (ok, why) => { $('net').classList.toggle('on', !ok); if (why === 'room') { toast('この部屋は、もう片付けられました'); leave(); } } });
 const S = () => room.S, finished = () => !!(S() && S().phase === 'over'), mySeat = () => S() ? S().seats.findIndex(s => s.id === P.id) : -1;
 const label = i => { const x = S().seats[i]; return x.cpu ? CAST[x.char].name : x.name; };
 const isAuto = i => S().seats[i].cpu || S().seats[i].away;
 
 // ---------- 画面に見せる今のようす（演出が追いつくまで、本当の値より少し遅れる） ----------
-const V = { tok: [], money: [], dest: -1, tanuki: -1, actor: 0, mi: 0, year: 1, path: null, floats: [], opts: null, pick: null, big: false, cx: 0, cy: 0 };
+const V = { tok: [], money: [], dest: -1, tanuki: -1, fairy: -1, shield: [], rest: [], actor: 0, mi: 0, year: 1, path: null, floats: [], opts: null, optKind: null, pick: null, look: -1, big: false, cx: 0, cy: 0, calm };
+const rideAt = id => M.nodes[id].cruise ? 'ship' : null;
 function syncV() {
   const s = S(); if (!s) return;
-  V.tok = s.seats.map(p => { const n = M.nodes[p.at]; return { x: n.x, y: n.y, char: p.char, lift: 0, moving: false, at: p.at }; });
-  V.money = s.seats.map(p => p.money); V.dest = s.dest; V.tanuki = s.tanuki; V.actor = s.turn; V.mi = s.mi; V.year = s.year; V.path = null; V.big = false; key = '';
+  V.tok = s.seats.map(p => { const n = M.nodes[p.at]; return { x: n.x, y: n.y, char: p.char, lift: 0, moving: false, at: p.at, ride: rideAt(p.at) }; });
+  V.money = s.seats.map(p => p.money); V.dest = s.dest; V.tanuki = s.tanuki; V.fairy = s.fairy; V.shield = s.seats.map(p => p.shield > 0); V.rest = s.seats.map(p => p.rest > 0); V.actor = s.turn; V.mi = s.mi; V.year = s.year; V.path = null; V.big = false; key = '';
 }
 let steps = [], cur = null;
 const busy = () => !!cur || steps.length > 0;
@@ -110,34 +135,73 @@ function skipStep() { if (cur && cur.skip !== false && now() - cur.t0 > 250) { c
 const floatAt = (i, text, col) => { const p = V.tok[i]; V.floats.push({ x: p.x, y: p.y, text, col, t0: now() }); V.floats = V.floats.slice(-6); };
 const nearby = i => { V.actor = i; if (camMode !== 'all') camMode = 'follow'; };
 const banStep = (o, dur, before) => step({ dur, start: () => { if (before) before(); banner(o); }, end: () => banner(null) });
+const TONE = { good: '#8fe06a', bad: '#ff8fa8', odd: '#c79aff' };
 
 // 起きたことを、順番に絵と音にする
 function show() {
-  const s = S(); if (!s) return; me = mySeat(); const mine = i => i === me && !s.seats[i].away;
+  const s = S(); if (!s) return; me = mySeat(); const mine = i => i === me && !s.seats[i].away, ch = i => s.seats[i].char, pn = id => M.props[id].name, sn = id => M.nodes[id].name;
   for (const o of s.out) {
-    const c = o.s != null ? CAST[s.seats[o.s].char] : null;
-    if (o.e === 'begin') banStep({ title: '出発進行！', text: `${s.cfg.years}年の旅がはじまります。\nみんな、福井駅からスタートです。`, char: s.seats[0].char, mv: 'wave' }, 2600, () => { snd.whistle(); });
+    const c = o.s != null ? CAST[ch(o.s)] : null, who = o.s != null ? label(o.s) : '';
+    if (o.e === 'begin') banStep({ title: '出発進行！', text: `${s.cfg.years}年の旅がはじまります。\nみんな、福井駅からスタートです。`, char: ch(0), mv: 'wave' }, 2600, () => { snd.whistle(); });
     else if (o.e === 'month') { const m = o.m, y = o.year; step({ dur: m === 4 ? 1600 : 700, start: () => { V.mi = (m + 8) % 12; V.year = y; if (m === 4) banner({ title: `${y}年目のはじまり`, text: y === s.cfg.years ? 'いよいよ最後の1年です！' : '4月です。今年も旅に出よう。', color: '#b8f27a' }); else toast(`${m}月になりました`); }, end: () => banner(null) }); }
-    else if (o.e === 'dest') { const n = M.nodes[o.node]; step({ dur: 2200, start: () => { V.dest = o.node; camMode = 'dest'; banner({ title: `次の目的地は「${n.name}」！`, text: `${n.area}　一番のりの賞金 ${fmt(S().bonus)}`, color: '#ff5f8d' }); snd.dest(); }, end: () => { banner(null); camMode = 'follow'; } }); }
-    else if (o.e === 'roll') step({ dur: 1150, start: () => { nearby(o.s); dice = { vals: o.dice, t0: now() }; snd.dice(); }, update: u => { if (u > 0.62 && dice && !dice.done) { dice.done = true; snd.stop(); } }, end: () => { dice = null; } });
-    else if (o.e === 'walk') { const p = o.path, n = p.length - 1; if (!n) continue; let last = 0; step({ dur: Math.min(3200, 190 * n), skip: false, start: () => { nearby(o.s); V.path = p; V.tok[o.s].moving = true; }, update: u => { const f = u * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); q.lift = Math.sin(v * Math.PI) * 9; if (Math.floor(f) > last) { last = Math.floor(f); snd.step(last); } }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.lift = 0; q.moving = false; V.path = null; } }); }
-    else if (o.e === 'fly') step({ dur: 1500, start: () => { nearby(o.s); snd.fly(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 130; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; } });
-    else if (o.e === 'swap') step({ dur: 1300, start: () => { nearby(o.s); snd.fly(); for (const i of [o.s, o.to]) V.tok[i].from = { x: V.tok[i].x, y: V.tok[i].y }; }, update: u => { for (const [i, j] of [[o.s, o.to], [o.to, o.s]]) { const q = V.tok[i], b = V.tok[j].from; q.x = mix(q.from.x, b.x, u); q.y = mix(q.from.y, b.y, u); q.lift = Math.sin(u * Math.PI) * 90; } } });
-    else if (o.e === 'money') { const why = o.why, v = o.v; step({ dur: why === 'blue' || why === 'red' ? 900 : why === 'give' ? 120 : 450, start: () => { V.money[o.s] += v; floatAt(o.s, (v >= 0 ? '+' : '') + money(v), v >= 0 ? '#8ff0ff' : '#ff9db4'); if (why === 'blue' || why === 'mallet' || why === 'gift' || why === 'hat') { if (v >= 10000) snd.bigplus(); else snd.plus(); } else if (why === 'red') snd.minus(); if (why === 'full') toast('カードが持ちきれないので、お金になりました'); key = ''; } }); }
-    else if (o.e === 'card') { const d = E.CARDS[o.card]; if (mine(o.s)) banStep({ title: `「${d.name}」を手に入れた`, text: d.desc, color: '#ffc93c', card: true }, 2000, snd.card); else step({ dur: 800, start: () => { toast(`${label(o.s)}さんは カードを手に入れた`); snd.card(); } }); }
-    else if (o.e === 'use') { const d = E.CARDS[o.card]; banStep({ title: `${label(o.s)}さんの「${d.name}」`, text: o.to >= 0 ? `相手：${label(o.to)}さん` : d.desc, color: '#ffc93c', char: s.seats[o.s].char, mv: 'point' }, 1700, () => { nearby(o.s); snd.card(); }); }
-    else if (o.e === 'guard') banStep({ title: 'りんごのお守りが光った！', text: `${label(o.s)}さんは守られました。`, char: s.seats[o.s].char, mv: 'cheer', color: '#b8f27a' }, 1800, snd.card);
-    else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ dur: 3800, start: () => { nearby(o.s); cue('star', 7 * (P.fast ? 0.5 : 1)); snd.win(); HANABI.start({ level: 1, fast: P.fast, calm, col: c.col, cast: s.seats.map((x, i) => ({ char: x.char, win: i === o.s })), title: `${n.name}に一番のり！`, up: snd.up, bang: snd.bang }); }, update: () => {}, end: () => { HANABI.stop(); } }); banStep({ title: `${label(o.s)}さん、${n.name}にとうちゃく！`, text: `${CAST[s.seats[o.s].char].name}「${WORDS.arrive[s.seats[o.s].char]}」\n賞金 ${fmt(o.v)}`, char: s.seats[o.s].char, mv: 'jump' }, 2800); }
-    else if (o.e === 'tanuki') { const from = o.from; step({ dur: 2600, start: () => { V.tanuki = o.s; nearby(o.s); banner({ title: `影の大王が ${label(o.s)}さんに！`, text: (from >= 0 ? 'うつされちゃった！\n' : '目的地からいちばん遠いので…\n') + `${CAST[s.seats[o.s].char].name}「${WORDS.tanuki[s.seats[o.s].char]}」`, tanuki: true, color: '#a55cff' }); kingShow(false); snd.tanuki(); }, end: () => banner(null) }); }
-    else if (o.e === 'prank') { let title = '影の大王の いたずら', text = ''; if (o.k === 'gift') { title = '影の大王の 気まぐれ？'; text = `王冠の宝石を1つ、くれました。\n+${fmt(o.v)}`; } else if (o.k === 'big') { title = '大王が 巨大化！'; text = `町の音と光を まるのみ！\n弁償は${label(o.s)}さん。\n−${fmt(o.v)}`; } else if (o.k === 'card') text = `「${E.CARDS[o.card].name}」を のみこんじゃった！`; else if (o.k === 'sell') text = `「${M.props[o.id].name}」を勝手に半額で売っちゃった！\n+${fmt(o.v)}`; else text = `${label(o.s)}さんの名前で、\n${WORDS.waste[o.thing]}！\n−${fmt(o.v)}`; banStep({ title, text, tanuki: o.k === 'big' ? 'big' : true, color: '#a55cff' }, 3000, () => { nearby(o.s); V.big = o.k === 'big'; if (V.big) kingShow(true); snd.tanuki(); }); }
-    else if (o.e === 'news') banStep({ title: o.title, text: o.text + '\n' + (o.to != null ? `${label(o.to)}さんへ` : o.ch.map(([i, v]) => `${label(i)}さん ${v > 0 ? '+' : ''}${money(v)}`).join('\n')), color: '#8fd3ff', char: o.who, mv: 'dance' }, 3200, snd.news);
-    else if (o.e === 'forced') banStep({ title: 'お金がたりない！', text: `${label(o.s)}さんは、物件${o.ids.length}つを半額で手放しました。\n${o.ids.slice(0, 4).map(i => M.props[i].name).join('、')}${o.ids.length > 4 ? ' など' : ''}`, color: '#ff4d62', char: s.seats[o.s].char, mv: 'cry' }, 2600, snd.minus);
-    else if (o.e === 'buy') { const q = M.props[o.id]; step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${label(o.s)}さんが「${q.name}」を買いました`); key = ''; } }); if (o.mono) banStep({ title: `${M.nodes[q.st].name}を独占！`, text: `${label(o.s)}さんの収益が、この駅は2倍になります。`, char: s.seats[o.s].char, mv: 'cheer' }, 2400, snd.mono); }
-    else if (o.e === 'bought') step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= E.CARDS[o.card].price; snd.buy(); toast(`${label(o.s)}さんが カードを買いました`); } });
+    else if (o.e === 'dest') { const n = M.nodes[o.node]; step({ dur: 2200, start: () => { V.dest = o.node; camMode = 'dest'; banner({ title: o.why ? `目的地が「${n.name}」に変わった！` : `次の目的地は「${n.name}」！`, text: `${n.area}　一番のりの賞金 ${fmt(S().bonus)}`, color: '#ff5f8d' }); snd.dest(); }, end: () => { banner(null); camMode = 'follow'; } }); }
+    else if (o.e === 'roll') step({ dur: 1150, start: () => { nearby(o.s); dice = { vals: o.dice, t0: now(), shin: o.shin }; snd.dice(); }, update: u => { if (u > 0.62 && dice && !dice.done) { dice.done = true; snd.stop(); } }, end: () => { dice = null; } });
+    else if (o.e === 'walk') { const p = o.path, n = p.length - 1; if (!n) continue; let last = 0, horn = false; step({ dur: Math.min(3200, 190 * n), skip: false, start: () => { nearby(o.s); V.path = p; V.tok[o.s].moving = true; }, update: u => { const f = u * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); q.lift = Math.sin(v * Math.PI) * 9; q.ride = a.cruise || b.cruise ? 'ship' : null; if (q.ride && !horn) { horn = true; snd.ship(); } if (Math.floor(f) > last) { last = Math.floor(f); snd.step(last); } }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.lift = 0; q.moving = false; q.ride = rideAt(p[n]); V.path = null; } }); }
+    else if (o.e === 'ride') { const p = o.path, n = p.length - 1; step({ dur: Math.min(2600, 800 + 420 * n), skip: false, start: () => { nearby(o.s); snd.shin(); V.path = p; const q = V.tok[o.s]; q.moving = true; q.ride = 'train'; }, update: u => { const e = u * u * (3 - 2 * u), f = e * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.moving = false; q.ride = null; V.path = null; } }); }
+    else if (o.e === 'board') step({ dur: 500, start: () => { nearby(o.s); toast(o.k === 'gate' ? 'どこでも改札がひらいた！' : `${who}さんは 飛行機に乗ります`); } });
+    else if (o.e === 'fly') { const kind = o.k === 'air' || o.k === 'sky' ? 'plane' : o.k === 'gate' ? null : 'balloon'; step({ dur: kind === 'plane' ? 2000 : 1500, start: () => { nearby(o.s); (kind === 'plane' ? snd.jet : o.k === 'gate' ? snd.magic : snd.fly)(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; q.ride = kind; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 130; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; q.ride = null; } }); }
+    else if (o.e === 'swap') step({ dur: 1300, start: () => { nearby(o.s); snd.fly(); for (const i of [o.s, o.to]) V.tok[i].from = { x: V.tok[i].x, y: V.tok[i].y }; }, update: u => { for (const [i, j] of [[o.s, o.to], [o.to, o.s]]) { const q = V.tok[i], b = V.tok[j].from; q.x = mix(q.from.x, b.x, u); q.y = mix(q.from.y, b.y, u); q.lift = Math.sin(u * Math.PI) * 90; } }, end: () => { for (const i of [o.s, o.to]) V.tok[i].lift = 0; } });
+    else if (o.e === 'money') { const why = o.why, v = o.v; if (!v) continue; step({ dur: why === 'blue' || why === 'red' ? 900 : why === 'give' || why === 'news' ? 140 : 450, start: () => { V.money[o.s] += v; floatAt(o.s, (v >= 0 ? '+' : '') + money(v), v >= 0 ? '#8ff0ff' : '#ff9db4'); if (['blue', 'mallet', 'gift', 'hat', 'rally', 'lot'].includes(why)) { if (v >= 10000) snd.bigplus(); else if (v > 0) snd.plus(); else snd.minus(); } else if (why === 'red') snd.minus(); else if (why === 'fare') { snd.buy(); toast(`運賃 ${fmt(-v)} をはらいました`); } if (why === 'full') toast('カードが持ちきれないので、お金になりました'); key = ''; } }); }
+    else if (o.e === 'blue' || o.e === 'red' || o.e === 'full' || o.e === 'ask') continue;
+    else if (o.e === 'card') { const d = E.CARDS[o.card]; if (mine(o.s)) banStep({ title: `「${d.name}」を手に入れた`, text: d.desc, color: '#ffc93c', card: true }, 2000, snd.card); else step({ dur: 800, start: () => { toast(`${who}さんは カードを手に入れた`); snd.card(); } }); }
+    else if (o.e === 'use') { const d = E.CARDS[o.card]; banStep({ title: `${who}さんの「${d.name}」`, text: o.to >= 0 ? `相手：${label(o.to)}さん` : d.desc, color: '#ffc93c', char: ch(o.s), mv: 'point' }, 1700, () => { nearby(o.s); snd.card(); }); }
+    else if (o.e === 'wiped') banStep({ title: '帳消しスタンプが効いた！', text: `${who}さんの借金 ${fmt(o.v)} が、0になりました。`, art: 'stamp', color: '#b8f27a' }, 2000, () => { nearby(o.s); snd.stamp(); snd.good(); });
+    else if (o.e === 'guard') banStep({ title: 'りんごのお守りが光った！', text: `${who}さんは守られました。`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1800, snd.card);
+    else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ dur: 3800, start: () => { nearby(o.s); cue('star', 7 * (P.fast ? 0.5 : 1)); snd.win(); HANABI.start({ level: 1, fast: P.fast, calm, col: c.col, cast: s.seats.map((x, i) => ({ char: x.char, win: i === o.s })), title: `${n.name}に一番のり！`, up: snd.up, bang: snd.bang }); }, update: () => {}, end: () => { HANABI.stop(); } }); banStep({ title: `${who}さん、${n.name}にとうちゃく！`, text: `${c.name}「${WORDS.arrive[ch(o.s)]}」\n賞金 ${fmt(o.v)}`, char: ch(o.s), mv: 'jump' }, 2800); }
+    else if (o.e === 'tanuki') { const from = o.from; step({ dur: 2600, start: () => { V.tanuki = o.s; nearby(o.s); banner({ title: `影の大王が ${who}さんに！`, text: (from >= 0 ? 'うつされちゃった！\n' : '目的地からいちばん遠いので…\n') + `${c.name}「${WORDS.tanuki[ch(o.s)]}」`, tanuki: true, color: '#a55cff' }); kingShow(false); snd.tanuki(); }, end: () => banner(null) }); }
+    else if (o.e === 'kingHome') banStep({ title: '影の大王は 帰っていった', text: `${who}さん、ほっとひと安心。`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1700, () => { V.tanuki = -1; snd.good(); });
+    else if (o.e === 'block') banStep(o.k === 'lantern' ? { title: '影よけランタンが光った！', text: `大王は、${who}さんに近よれません。`, art: 'lantern', color: '#ffd45a' } : { title: '青りんごの精が守ってくれた！', text: `大王を追いはらって、精は帰っていきました。`, art: 'fairy', color: '#b8f27a' }, 2000, () => { nearby(o.s); if (o.k === 'fairy') V.fairy = -1; snd.fairy(); });
+    else if (o.e === 'prank') {
+      let title = '影の大王の いたずら', text = '', art = null;
+      if (o.k === 'gift') { title = '影の大王の 気まぐれ？'; text = `王冠の宝石を1つ、くれました。\n+${fmt(o.v)}`; } else if (o.k === 'big') { title = '大王が 巨大化！'; text = `町の音と光を まるのみ！\n弁償は${who}さん。\n−${fmt(o.v)}`; } else if (o.k === 'card') text = `「${E.CARDS[o.card].name}」を のみこんじゃった！`; else if (o.k === 'sell') text = `「${pn(o.id)}」を勝手に半額で売っちゃった！\n+${fmt(o.v)}`;
+      else if (o.k === 'magic') { title = '夢の国の魔法'; text = '魔法の光がまぶしくて、\n大王は いたずらできません。'; art = 'wand'; } else if (o.k === 'blow') { title = '大王の たつまき！'; text = `${who}さんを、${sn(o.to)}駅まで ふきとばした！`; } else if (o.k === 'trap') { title = '大王が 影マスをしかけた！'; text = `目的地のまわりのマス${o.ids.length}つが、影マスに。\nふむと、お金をとられます。`; }
+      else if (o.k === 'tax') { title = '大王の 年貢とりたて'; text = `持っているお金の1割を とられた！\n−${fmt(o.v)}`; } else if (o.k === 'lv') text = `「${pn(o.id)}」が、1だん小さくなっちゃった…`; else if (o.k === 'feast') { title = '大王の 大えんかい'; text = `みんなも巻きこまれた！\n${who}さんの払いは −${fmt(o.v)}`; } else text = `${who}さんの名前で、\n${WORDS.waste[o.thing % WORDS.waste.length]}！\n−${fmt(o.v)}`;
+      banStep(art ? { title, text, art, color: '#ffb0ec' } : { title, text, tanuki: o.k === 'big' ? 'big' : true, color: '#a55cff' }, 3000, () => { nearby(o.s); V.big = o.k === 'big'; if (V.big) kingShow(true); if (art) snd.magic(); else if (o.k === 'trap') snd.trap(); else snd.tanuki(); });
+    }
+    else if (o.e === 'trapHit') banStep({ title: '影マスを ふんだ！', text: `${who}さんは、大王のわなにかかりました。`, tanuki: true, color: '#a55cff' }, 2000, () => { nearby(o.s); snd.trap(); });
+    else if (o.e === 'fairy') banStep({ title: '青りんごの精が やってきた！', text: `${who}さんに、3回 おくりものをくれます。\n影の大王も、1回 追いはらってくれます。`, art: 'fairy', color: '#b8f27a' }, 2400, () => { nearby(o.s); V.fairy = o.s; if (V.tanuki === o.s) V.tanuki = -1; snd.fairy(); });
+    else if (o.e === 'fairyGift') { const text = o.k === 'money' ? `おこづかいをくれました。 +${fmt(o.v)}` : o.k === 'card' ? 'カードを1枚くれました。' : o.k === 'half' ? '次に買う物件が、半額になります。' : 'お店を1だん大きくしてくれました。'; if (mine(o.s)) banStep({ title: '青りんごの精の おくりもの', text, art: 'fairy', color: '#b8f27a' }, 1700, () => { nearby(o.s); snd.fairy(); }); else step({ dur: 700, start: () => { nearby(o.s); toast(`青りんごの精が ${who}さんに おくりもの`); snd.fairy(); } }); }
+    else if (o.e === 'fairyBye') step({ dur: 500, start: () => { V.fairy = -1; toast('青りんごの精は 帰っていきました'); } });
+    else if (o.e === 'mystery') step({ dur: 700, start: () => { nearby(o.s); toast('ふしぎマス！ 何かが起きる…'); snd.quest(); } });
+    else if (o.e === 'note') banStep({ title: o.title, text: o.text + (o.with != null ? `\n${who}さんと ${label(o.with)}さんへ` : ''), char: o.who != null ? o.who : o.art ? null : ch(o.s), mv: o.mv || (o.tone === 'bad' ? 'cry' : o.tone === 'good' ? 'cheer' : 'think'), art: o.art === 'king' ? null : o.art, tanuki: o.art === 'king', color: TONE[o.tone] || '#8fd3ff' }, 2600, () => { nearby(o.s); (o.tone === 'bad' ? snd.bad : o.tone === 'good' ? snd.good : snd.magic)(); });
+    else if (o.e === 'game') banStep({ title: 'ミニゲーム！', text: { chest: 'たからばこ えらび', hl: '上か下か ばいばいゲーム', stop: 'ぴったり停車チャレンジ' }[o.k] + `\n${who}さんが 挑戦します。`, art: 'game', color: '#7ae8a0' }, 1800, () => { nearby(o.s); snd.quest(); });
+    else if (o.e === 'chest') { const w = o.all[o.pick]; banStep({ title: w === 'gold' ? 'お宝が ぎっしり！' : w === 'card' ? 'カードが入っていた！' : '影っこが 飛び出した！', text: `${who}さんがえらんだ箱の中は…`, chest: w, color: w === 'imp' ? '#a55cff' : '#ffe27a' }, 2400, () => { snd.chest(); if (w === 'imp') setTimeout(snd.bad, 500); }); }
+    else if (o.e === 'hl') banStep(o.stop ? { title: 'ここで やめた！', text: `賞金 ${fmt(o.pot)} をもらいます。`, art: 'coin', color: '#ffe27a' } : o.win ? { title: `次の数は ${o.next}！ 当たり！`, text: `賞金が ${fmt(o.pot)} になりました。` + (o.n >= 5 ? '\n5回連続！ 完全制覇です！' : ''), art: 'coin', color: '#8fe06a' } : { title: `次の数は ${o.next}… はずれ！`, text: '賞金は、なくなってしまいました。', char: ch(o.s), mv: 'cry', color: '#ff8fa8' }, 2000, () => { (o.stop || o.win ? snd.good : snd.bad)(); });
+    else if (o.e === 'stop') banStep({ title: `ぴったり度 ${o.score}点！`, text: (o.score >= 95 ? 'かんぺきな停車です！' : o.score >= 80 ? 'おしい！ いい腕前です。' : o.score >= 50 ? 'まずまずの停車でした。' : 'ホームから はみ出しちゃった…') + `\n賞金 ${fmt(o.v)}`, art: 'train', color: '#8fd3ff' }, 2200, () => { nearby(o.s); (o.score >= 80 ? snd.good : snd.brake)(); });
+    else if (o.e === 'lot') banStep({ title: ['ざんねん、はずれ…', '4等 当たり！', '2等 大当たり！', '1等！！ 超大当たり！！'][o.k], text: o.k ? '宝くじが当たりました。' : '参加賞のティッシュ代をもらいました。', art: 'coin', char: o.k ? null : ch(o.s), mv: 'cry', color: o.k ? '#ffe27a' : '#b9c4ff' }, 1900, () => { (o.k >= 2 ? snd.cheer : o.k ? snd.good : snd.bad)(); });
+    else if (o.e === 'steal') step({ dur: 900, start: () => { toast(`どろぼう猫が ${label(o.to)}さんの「${E.CARDS[o.card].name}」を とってきた`); snd.card(); } });
+    else if (o.e === 'lose') step({ dur: 900, start: () => { toast(`${who}さんは「${E.CARDS[o.card].name}」を なくしてしまった`); snd.bad(); } });
+    else if (o.e === 'stamp') { if (mine(o.s)) step({ dur: 500, start: () => { floatAt(o.s, 'スタンプ！', '#ff9db4'); toast(`${sn(o.st)}駅のスタンプを押しました（${o.n}こめ）`); snd.stamp(); } }); }
+    else if (o.e === 'rally') banStep({ title: `駅スタンプ ${o.n}こ 達成！`, text: `${who}さんに ごほうび。\n+${fmt(o.v)} と、カード1枚`, art: 'stamp', color: '#ff8fa8' }, 2200, () => { nearby(o.s); snd.cheer(); });
+    else if (o.e === 'region') banStep({ title: `${o.area}を 制覇！`, text: `${who}さんは、${o.area}の駅を ぜんぶ回りました。\nごほうび +${fmt(o.v)}`, char: ch(o.s), mv: 'spin', color: '#ffe27a' }, 2600, () => { nearby(o.s); snd.mono(); });
+    else if (o.e === 'again') banStep({ title: 'もう1回！', text: `${who}さんの番が、もう一度きます。`, char: ch(o.s), mv: 'jump' }, 1300, () => { nearby(o.s); snd.good(); });
+    else if (o.e === 'rest') step({ dur: 800, start: () => { nearby(o.s); toast(`${who}さんは 1回休みです`); snd.sleep(); } });
+    else if (o.e === 'eco') step({ dur: 500, start: () => { if (!o.v) toast('景気が ふつうにもどりました'); snd.eco(o.v >= 0); key = ''; } });
+    else if (o.e === 'fest') { const n = M.nodes[o.node], m = o.kind === 'm'; step({ dur: 3400, start: () => { V.look = o.node; camMode = 'look'; banner({ title: m ? `${n.name}で 青りんごのライブ！` : `${n.name}で 夢のパレード！`, text: `3か月のあいだ、${n.name}駅に止まると\nごほうびとカードがもらえます。` + o.ch.map(([i, v]) => `\n${label(i)}さん チケットの売り上げ +${money(v)}`).join(''), art: m ? 'note' : 'wand', color: m ? '#8fe06a' : '#ffb0ec' }); snd.cheer(); }, end: () => { banner(null); camMode = 'follow'; } }); }
+    else if (o.e === 'festJoin') banStep({ title: o.kind === 'm' ? 'ライブに参加！' : 'パレードに参加！', text: `${who}さんは、会場で大もりあがり。\n+${fmt(o.v)} と、カード1枚`, char: ch(o.s), mv: 'dance' }, 2400, () => { nearby(o.s); cue('live', 5); snd.cheer(); });
+    else if (o.e === 'festEnd') step({ dur: 300, start: () => toast('ライブ・パレードの期間が おわりました') });
+    else if (o.e === 'sprint') banStep({ title: 'ラストスパート！', text: `最後の3か月は、目的地の賞金が2倍！\nいまの賞金 ${fmt(o.v)}`, color: '#ff5f8d', art: 'train' }, 2600, snd.sprint);
+    else if (o.e === 'lv') step({ dur: 800, start: () => { toast(`「${pn(o.id)}」が 大きくなりました${stars(o.lv)}`); snd.lvup(); } });
+    else if (o.e === 'up') step({ dur: mine(o.s) ? 200 : 700, start: () => { V.money[o.s] -= o.cost; snd.lvup(); toast(`${who}さんが「${pn(o.id)}」を増築${stars(o.lv)}`); key = ''; } });
+    else if (o.e === 'takeover') banStep({ title: 'のっとり成立！', text: `${who}さんが ${label(o.from)}さんの\n「${pn(o.id)}」を ${fmt(o.v)} で買い取りました。`, char: ch(o.s), mv: 'point', color: '#ffc93c' }, 2400, snd.buy);
+    else if (o.e === 'news') banStep({ title: o.title, text: (o.text + '\n' + (o.to != null ? `${label(o.to)}さんへ` : o.all ? '' : o.ch.map(([i, v]) => `${label(i)}さん ${v > 0 ? '+' : ''}${money(v)}`).join('\n'))).trim(), color: '#8fd3ff', char: o.art ? null : o.who, tanuki: o.art === 'king', mv: 'dance' }, 3200, snd.news);
+    else if (o.e === 'forced') banStep({ title: 'お金がたりない！', text: `${who}さんは、物件${o.ids.length}つを半額で手放しました。\n${o.ids.slice(0, 4).map(pn).join('、')}${o.ids.length > 4 ? ' など' : ''}`, color: '#ff4d62', char: ch(o.s), mv: 'cry' }, 2600, snd.minus);
+    else if (o.e === 'buy') { const q = M.props[o.id]; step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${who}さんが「${q.name}」を買いました`); key = ''; } }); if (o.mono) banStep({ title: `${sn(q.st)}を独占！`, text: `${who}さんの収益が、この駅は2倍になります。`, char: ch(o.s), mv: 'cheer' }, 2400, snd.mono); }
+    else if (o.e === 'bought') step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${who}さんが カードを買いました`); key = ''; } });
     else if (o.e === 'shop') step({ dur: mine(o.s) ? 100 : 500, start: () => { nearby(o.s); shopHidden = false; } });
-    else if (o.e === 'away') toast(label(o.s) + 'さんは「おまかせ」中です');
-    else if (o.e === 'back') toast(label(o.s) + 'さんがもどりました');
-    else if (o.e === 'settle') step({ dur: 1200, start: () => { banner({ title: `${o.year}年目の決算！`, text: '物件の収益が入ります。', color: '#ffe27a' }); snd.settle(); }, end: () => { banner(null); finShown = false; } });
+    else if (o.e === 'away') toast(who + 'さんは「おまかせ」中です');
+    else if (o.e === 'back') toast(who + 'さんがもどりました');
+    else if (o.e === 'settle') step({ dur: 1200, start: () => { banner({ title: `${o.year}年目の決算！`, text: '物件の収益が入ります。', color: '#ffe27a', art: 'coin' }); snd.settle(); }, end: () => { banner(null); finShown = false; } });
     else if (o.e === 'over') step({ dur: 100, start: () => { finShown = false; } });
   }
   s.out = []; key = '';
@@ -145,7 +209,8 @@ function show() {
 }
 
 // ---------- 出来事を進める ----------
-function reset() { room = ROOM.fresh(); pos = 0; pred = []; sentQ = -1; pick = null; thinkQ = ''; finShown = false; shopHidden = false; clearSteps(); camMode = 'follow'; cam.ready = false; lastPhase = ''; for (const x of ['shop', 'hand', 'settle', 'fin', 'menu', 'help']) $(x).classList.remove('on'); }
+const POPS = ['shop', 'hand', 'settle', 'fin', 'menu', 'help', 'ask'];
+function reset() { room = ROOM.fresh(); pos = 0; pred = []; sentQ = -1; pick = null; thinkQ = ''; finShown = false; shopHidden = false; clearSteps(); camMode = 'follow'; cam.ready = false; lastPhase = ''; for (const x of POPS) $(x).classList.remove('on'); }
 function catchUp() { while (pos < link.log.length) { if (S()) { let a; while ((a = E.auto(S()))) if (!E.apply(S(), a)) break; S().out = []; } ROOM.feed(room, link.log[pos++]); } if (S()) S().out = []; clearSteps(); syncV(); thinkQ = ''; key = ''; }
 function rebuild() { room = ROOM.fresh(); pos = 0; pred = []; catchUp(); sentQ = -1; pick = null; }
 function stamp(ev) { const s = S(); if (screen !== 'game' || !s) return; const i = s.seats.findIndex(x => x.id === ev[1]); if (i >= 0 && WORDS.stamps[ev[2]]) { toast(`${label(i)}：${WORDS.stamps[ev[2]]}`); floatAt(i, WORDS.stamps[ev[2]], '#fff36a'); snd.card(); } }
@@ -157,7 +222,7 @@ function pump() {
   if (busy() || (document.hidden && link.local)) return;
   const s = S(), a = s && screen === 'game' ? E.auto(s) : null;
   if (a) {
-    const k = s.q + '/' + a[1] + '/' + a[2]; if (thinkQ !== k) { thinkQ = k; thinkAt = t + (a[2] === 'n' ? 0 : a[2] === 'e' || a[2] === 'b' ? 260 : 650) * (P.fast ? 0.4 : 1); }
+    const k = s.q + '/' + a[1] + '/' + a[2]; if (thinkQ !== k) { thinkQ = k; thinkAt = t + (a[2] === 'n' ? 0 : a[2] === 'e' || a[2] === 'b' || a[2] === 'u' ? 260 : a[2] === 'k' || a[2] === 'g' ? 1100 : 650) * (P.fast ? 0.4 : 1); }
     if (t >= thinkAt) { if (E.apply(s, a)) show(); thinkQ = ''; }
   } else if (!pred.length && pos < link.log.length) { const ev = link.log[pos++]; if (ev[0] === 'M') stamp(ev); else { const had = !!S(); ROOM.feed(room, ev); if (!had && S()) begin(); if (S() && screen === 'game') show(); } }
 }
@@ -190,20 +255,22 @@ function size() {
   key = ''; cam.ready = false;
 }
 addEventListener('resize', size); addEventListener('orientationchange', () => setTimeout(size, 250));
-const baseZ = () => clamp(Math.min(L.view[2], L.view[3]) / 330, 0.85, 2);
-const XS = M.nodes.map(n => n.x), YS = M.nodes.map(n => n.y), BOUND = [Math.min(...XS) - 60, Math.min(...YS) - 70, Math.max(...XS) + 60, Math.max(...YS) + 60];
+const baseZ = () => clamp(Math.min(L.view[2], L.view[3]) / 330, 0.85, 1.6);
+const XS = M.nodes.map(n => n.x), YS = M.nodes.map(n => n.y), BOUND = [Math.min(...XS) - 70, Math.min(...YS) - 80, Math.max(...XS) + 130, Math.max(...YS) + 90];
 function fit(ids, pad, max) {
   const xs = ids.map(i => M.nodes[i].x), ys = ids.map(i => M.nodes[i].y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(max, (L.view[2] - pad) / Math.max(1, x1 - x0), (L.view[3] - pad) / Math.max(1, y1 - y0)) };
 }
+const TOUR = ['福井', '金沢', '東京', '舞浜', 'お城の広場', '仙台', '札幌', '京都', '大阪', '広島', '福岡', '那覇'].map(n => M.nodes[M.byName[n]]);   // 題名の画面で、日本じゅうをめぐる
 function camera(dt) {
   const s = S(); let to;
-  if (screen !== 'game' || !s) { const f0 = M.nodes[M.byName['福井']], t = calm ? 0 : now() / 1000; to = { x: f0.x + Math.sin(t / 17) * 260, y: f0.y + Math.cos(t / 23) * 160, z: 0.75 }; V.cx = W / 2; V.cy = H / 2; }
+  if (screen !== 'game' || !s) { const t = calm ? 0 : now() / 1000, k = Math.floor(t / 9) % TOUR.length, a = TOUR[k]; to = { x: a.x + Math.sin(t / 5) * 60, y: a.y + Math.cos(t / 7) * 40, z: 0.8 }; V.cx = W / 2; V.cy = H / 2; if (cam.ready && screen === 'title') { const kk = 1 - Math.exp(-dt * 0.9); cam.x = mix(cam.x, to.x, kk); cam.y = mix(cam.y, to.y, kk); cam.z = mix(cam.z, to.z, kk); return; } }
   else {
     const v = L.view; V.cx = v[0] + v[2] / 2; V.cy = v[1] + v[3] / 2;
     if (camMode === 'all') to = { x: (BOUND[0] + BOUND[2]) / 2, y: (BOUND[1] + BOUND[3]) / 2, z: Math.min(v[2] / (BOUND[2] - BOUND[0]), v[3] / (BOUND[3] - BOUND[1])) };
     else if (camMode === 'manual' && manual) to = manual;
     else if (camMode === 'dest' && V.dest >= 0) { const n = M.nodes[V.dest]; to = { x: n.x, y: n.y, z: baseZ() * 0.8 }; }
+    else if (camMode === 'look' && V.look >= 0) { const n = M.nodes[V.look]; to = { x: n.x, y: n.y, z: baseZ() * 0.8 }; }
     else if (V.opts && V.tok[V.actor]) to = fit([V.tok[V.actor].at, ...V.opts], 110, baseZ());
     else { const p = V.tok[V.actor] || { x: 0, y: 0 }; to = { x: p.x, y: p.y, z: baseZ() }; }
   }
@@ -217,10 +284,10 @@ function drawDice() {
   if (!dice) return; const u = clamp((now() - dice.t0) / (P.fast ? 350 : 700), 0, 1), n = dice.vals.length, z = Math.min(92 * UI, L.view[2] / (n + 1.2)), y = L.view[1] + L.view[3] * 0.4;
   dice.vals.forEach((val, i) => {
     const x = L.view[0] + L.view[2] / 2 + (i - (n - 1) / 2) * z * 1.2, face = u < 1 ? 1 + Math.floor((now() / 70 + i * 3) % 6) : val;
-    f.save(); f.translate(x, y - Math.abs(Math.sin(u * Math.PI * 2)) * 40 * (1 - u)); f.rotate((1 - u) * (i % 2 ? -5 : 5)); f.fillStyle = 'rgba(0,0,0,.3)'; DR.rr(f, -z / 2 + 4, -z / 2 + 7, z, z, z * 0.2); f.fill(); f.fillStyle = '#fffdf5'; DR.rr(f, -z / 2, -z / 2, z, z, z * 0.2); f.fill(); f.strokeStyle = '#c9c4e6'; f.lineWidth = 3; f.stroke();
+    f.save(); f.translate(x, y - Math.abs(Math.sin(u * Math.PI * 2)) * 40 * (1 - u)); f.rotate((1 - u) * (i % 2 ? -5 : 5)); f.fillStyle = 'rgba(0,0,0,.3)'; DR.rr(f, -z / 2 + 4, -z / 2 + 7, z, z, z * 0.2); f.fill(); const q = f.createLinearGradient(0, -z / 2, 0, z / 2); q.addColorStop(0, '#ffffff'); q.addColorStop(1, dice.shin ? '#d6efff' : '#f1ecdc'); f.fillStyle = q; DR.rr(f, -z / 2, -z / 2, z, z, z * 0.2); f.fill(); f.strokeStyle = dice.shin ? '#3fa9ff' : '#c9c4e6'; f.lineWidth = 3; f.stroke();
     for (const [a, b] of PIPS[face]) { f.fillStyle = face === 1 ? '#e8344f' : '#24307a'; f.beginPath(); f.arc(a * z * 0.26, b * z * 0.26, z * (face === 1 ? 0.13 : 0.085), 0, TAU); f.fill(); } f.restore();
   });
-  if (u >= 1) DR.outlined(f, n > 1 ? `合わせて ${dice.vals.reduce((a, b) => a + b, 0)}！` : `${dice.vals[0]}！`, L.view[0] + L.view[2] / 2, y + z * 0.95, 30 * UI, '#ffe27a');
+  if (u >= 1) DR.outlined(f, dice.shin ? `新幹線で ${dice.vals[0]}駅まで！` : n > 1 ? `合わせて ${dice.vals.reduce((a, b) => a + b, 0)}！` : `${dice.vals[0]}！`, L.view[0] + L.view[2] / 2, y + z * 0.95, 30 * UI, dice.shin ? '#8ff0ff' : '#ffe27a');
 }
 
 // ---------- 大きな知らせの札 ----------
@@ -228,7 +295,7 @@ let banArt = null;
 function banner(o) {
   const B = $('banner'); banArt = null; if (!o) { B.classList.remove('on'); return; }
   B.replaceChildren(); B.classList.remove('on'); B.style.setProperty('--c', o.color || (o.char != null ? CAST[o.char].col : '#ffe27a'));
-  if (o.tanuki || o.char != null || o.card) { const c = el('canvas'), w = 130, h = 104, d = 2; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; B.append(c); const q = c.getContext('2d'), t0 = now(); banArt = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); if (o.tanuki) DR.tanuki(q, w / 2, h - 5, o.tanuki === 'big' ? 0.92 : 0.98, t, o.tanuki === 'big'); else if (o.card) cardArt(q, w / 2, h / 2, t); else HAI.who(q, o.char, w / 2, h - 5, 0.8, o.mv || 'idle', (now() - t0) / 1000, t, o.mv === 'cry' ? 'cry' : 'joy'); }; banArt(t0 / 1000); }
+  if (o.tanuki || o.char != null || o.card || o.art || o.chest) { const c = el('canvas'), w = 130, h = 104, d = 2; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; B.append(c); const q = c.getContext('2d'), t0 = now(); banArt = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); const u = (now() - t0) / 1000; if (o.tanuki) DR.tanuki(q, w / 2, h - 5, o.tanuki === 'big' ? 0.92 : 0.98, t, o.tanuki === 'big'); else if (o.chest) DR.chest(q, w / 2, h - 34, 1.35, clamp(u * 1.6 - 0.3, 0, 1), o.chest, t); else if (o.card) cardArt(q, w / 2, h / 2, t); else if (o.art && (o.char == null)) DR.art(q, o.art, w / 2, h / 2, 1, t); else HAI.who(q, o.char, w / 2, h - 5, 0.8, o.mv || 'idle', u, t, o.mv === 'cry' ? 'cry' : 'joy'); }; banArt(t0 / 1000); }
   B.append(el('h2', '', o.title)); if (o.text) B.append(el('p', '', o.text)); void B.offsetWidth; B.classList.add('on');
 }
 // 大王が出る時：画面が暗くなって揺れ、下から大きくせり上がる
@@ -242,34 +309,38 @@ function kingShow(big) {
     q.clearRect(0, 0, W, H); q.globalAlpha = Math.min(1, p * 6) * Math.min(1, (1 - p) * 4); q.fillStyle = 'rgba(6,2,16,.86)'; q.fillRect(0, 0, W, H); DR.tanuki(q, W / 2, H * 0.5 + 50 * z + (1 - up) * H * 0.5, z, now() / 1000, big);
   }, 33);
 }
-function cardArt(q, x, y, t) { q.save(); q.translate(x, y); q.rotate(Math.sin(t * 3) * 0.12); q.fillStyle = '#ffc93c'; DR.rr(q, -32, -44, 64, 88, 9); q.fill(); q.strokeStyle = '#fff'; q.lineWidth = 4; q.stroke(); q.fillStyle = '#ff6b8b'; q.beginPath(); q.arc(0, 4, 17, 0, TAU); q.fill(); q.strokeStyle = '#7a4a10'; q.lineWidth = 3; q.beginPath(); q.moveTo(0, -12); q.lineTo(4, -24); q.stroke(); q.fillStyle = '#63c24a'; q.beginPath(); q.ellipse(12, -19, 10, 5, -0.4, 0, TAU); q.fill(); q.restore(); }
+function cardArt(q, x, y, t) { q.save(); q.translate(x, y); q.rotate(Math.sin(t * 3) * 0.12); const gr = q.createLinearGradient(0, -44, 0, 44); gr.addColorStop(0, '#ffe07a'); gr.addColorStop(1, '#f0a81c'); q.fillStyle = gr; DR.rr(q, -32, -44, 64, 88, 9); q.fill(); q.strokeStyle = '#fff'; q.lineWidth = 4; q.stroke(); q.fillStyle = '#ff6b8b'; q.beginPath(); q.arc(0, 4, 17, 0, TAU); q.fill(); q.strokeStyle = '#7a4a10'; q.lineWidth = 3; q.beginPath(); q.moveTo(0, -12); q.lineTo(4, -24); q.stroke(); q.fillStyle = '#63c24a'; q.beginPath(); q.ellipse(12, -19, 10, 5, -0.4, 0, TAU); q.fill(); q.fillStyle = '#fff'; DR.star(q, -20 + Math.sin(t * 4) * 2, -30, 4, t); DR.star(q, 22, 30 + Math.cos(t * 4) * 2, 3, -t); q.restore(); }
 $('banner').addEventListener('click', () => { if (skipStep()) snd.tap(); });
 let toastT = 0; function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2400); }
 
 // ---------- 画面の部品を、今のようすに合わせる ----------
-let avs = []; function avatar(char, w, h, z, mv, eye) { const c = el('canvas'), d = 2 * (UI > 1 ? 1.5 : 1), t0 = now(); c.width = w * d; c.height = h * d; const q = c.getContext('2d'), one = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); HAI.who(q, char, w / 2, h - 3, z, mv, (now() - t0) / 1000, t + char, eye); }; setTimeout(() => avs.push({ cv: c, draw: one }), 0); one(1); return c; }
+let avs = [];
+function anim(w, h, draw) { const c = el('canvas'), d = 2 * (UI > 1 ? 1.5 : 1), q = c.getContext('2d'), one = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); draw(q, t); }; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; setTimeout(() => avs.push({ cv: c, draw: one }), 0); one(1); return c; }   // 動く小さな絵
+function avatar(char, w, h, z, mv, eye) { const t0 = now(), c = anim(w, h, (q, t) => HAI.who(q, char, w / 2, h - 3, z, mv, (now() - t0) / 1000, t + char, eye)); c.style.width = c.style.height = ''; return c; }
 const chips = [];
 function playersUI() {
   const s = S(), B = $('players'), k = s.seats.map(x => x.char + label(s.seats.indexOf(x))).join(); if (B.dataset.k !== k) { B.dataset.k = k; B.replaceChildren(); chips.length = 0; s.seats.forEach((p, i) => { const d = el('button', 'pl'); d.type = 'button'; d.style.setProperty('--c', DR.COL[i]); const em = el('em'), n = el('div', 'n'), m = el('div', 'm'), a = el('div', 'a'); d.append(em, avatar(p.char, 30, 32, 0.27, 'idle', 'n'), n, m, a); d.addEventListener('click', () => { snd.tap(); owned(i); }); B.append(d); chips.push({ d, em, n, m, a }); }); }
   s.seats.forEach((p, i) => { const c = chips[i]; c.d.classList.toggle('turn', V.actor === i); c.n.textContent = label(i) + (i === me ? '★' : ''); c.m.textContent = money(V.money[i]); c.a.textContent = '総' + money(V.money[i] + E.worth(s, i)); c.em.textContent = p.away ? '任' : p.cpu ? 'CP' : ''; });
 }
+const FLY = { air: '飛行機', sky: '空の旅パス', gate: 'どこでも改札' };
 function sync() {
   if (screen === 'lobby') { lobby(); return; } const s = S(); if (!s) { if (screen === 'game') go('lobby'); return; } me = mySeat();
   const free = !busy(), my = me >= 0 && !s.seats[me].away && free, turnMine = my && s.turn === me && s.phase !== 'settle' && s.phase !== 'over';
   const wk = s.q + '/' + s.turn + '/' + s.phase + '/' + s.seats.map(x => x.ok ? 1 : 0).join(''); if (wk !== waitKey) { waitKey = wk; waitAt = now(); if (turnMine && s.phase === 'turn') snd.turn(); }
   if (free && s.phase === 'move' && s.turn === V.actor) {
-    V.opts = s.opts.map(o => o.to); if (turnMine && (pick == null || !V.opts.includes(pick))) pick = hint(); const o = s.opts.find(o => o.to === (turnMine ? pick : null)); V.pick = turnMine ? pick : null; V.path = o ? o.path : null;
-  } else { V.opts = null; V.pick = null; if (free) V.path = null; }
+    V.opts = s.opts.map(o => o.to); V.optKind = s.fly; if (turnMine && (pick == null || !V.opts.includes(pick))) pick = hint(); const o = s.opts.find(o => o.to === (turnMine ? pick : null)); V.pick = turnMine ? pick : null; V.path = o && (!s.fly || s.fly === 'shin') ? o.path : null;
+  } else { V.opts = null; V.optKind = null; V.pick = null; if (free) V.path = null; }
   const late = now() - waitAt > 45000;
-  const k = [s.q, s.phase, s.turn, free, pick, sentQ, late, me, me >= 0 && s.seats[me].away, shopHidden, V.money.join(), V.actor, V.mi, V.year, V.dest, camMode, s.seats.map(x => x.away + '' + x.ok + x.cpu).join()].join('|'); if (k === key) return; key = k;
+  const k = [s.q, s.phase, s.turn, free, pick, sentQ, late, me, me >= 0 && s.seats[me].away, shopHidden, V.money.join(), V.actor, V.mi, V.year, V.dest, camMode, s.eco, s.fest && s.fest.node, s.seats.map(x => x.away + '' + x.ok + x.cpu).join()].join('|'); if (k === key) return; key = k;
   playersUI();
-  $('cDate').replaceChildren(el('b', '', String(V.year)), '年目 ', el('b', '', String([4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3][V.mi])), '月');
+  const cd = $('cDate'); cd.replaceChildren(el('b', '', String(V.year)), '年目 ', el('b', '', String(MONTHS[V.mi])), '月'); if (V.year === s.cfg.years && V.mi >= 9) cd.append(el('i', 'hot', '2倍')); else if (s.eco) cd.append(el('i', s.eco > 0 ? 'up' : 'down', s.eco > 0 ? '好景気' : '不景気'));
   const n = M.nodes[V.dest], dd = M.dist(V.dest)[V.tok[V.actor].at]; $('cDest').replaceChildren('目的地 ', el('b', '', n.name), el('small', '', dd ? `あと${dd}マス` : '到着'));
   $('zAll').classList.toggle('on', camMode === 'all');
   const say = $('say'), A = $('act'); say.replaceChildren(); A.replaceChildren();
   const add = (cls, text, fn, off) => { const b = btn(cls, text, fn); b.disabled = !!off; A.append(b); return b; };
   if (s.phase !== 'shop' || !turnMine || shopHidden) $('shop').classList.remove('on');
   if (s.phase !== 'turn' || !turnMine) $('hand').classList.remove('on');
+  if ((s.phase !== 'pick' && s.phase !== 'game') || !turnMine) { $('ask').classList.remove('on'); stopRun = null; }
   if (s.phase !== 'settle') $('settle').classList.remove('on');
   if (s.phase !== 'over') $('fin').classList.remove('on');
   if (!free) return;
@@ -281,75 +352,166 @@ function sync() {
     return;
   }
   if (turnMine) {
-    const p = s.seats[me];
-    if (s.phase === 'turn') { say.append(el('b', '', 'あなたの番！'), p.slow ? ' のろのろ亀で、今回は1か2です' : p.used ? ' さいころを振ろう' : ' さいころか、カードを選んでね'); add('sub', `カード ${p.cards.length}まい`, handView, !p.cards.length); add('main', 'さいころを振る', () => play('r')); }
-    else if (s.phase === 'move') { const sum = s.dice.reduce((a, b) => a + b, 0), o = M.nodes[pick]; say.append(el('b', '', `${sum}マス進めます`), el('br'), '行き先：' + placeName(pick)); add('sub', 'おすすめ', () => { pick = hint(); camMode = 'follow'; }); add('main', pick === s.dest ? '目的地へ出発！' : 'ここに進む', () => play('m', pick)); }
-    else if (s.phase === 'shop') { if (!shopHidden) { shopView(); say.append('お買い物中'); } else { say.append(M.nodes[p.at].name + '駅にいます'); add('sub', 'お店を見る', () => { shopHidden = false; }); add('main', '番をおわる', () => play('e')); } }
+    const p = s.seats[me], here = M.nodes[p.at];
+    if (s.phase === 'turn') {
+      say.append(el('b', '', 'あなたの番！ '), el('span', 'nb', p.slow ? 'のろのろ亀で、今回は1か2です' : p.used ? 'さいころを振ろう' : 'さいころか、カードを選んでね'));
+      add('sub', `カード ${p.cards.length}まい`, handView, !p.cards.length);
+      if (here.shin) add('sub ride', `新幹線 ${money(E.fare(s, 'shin'))}`, () => play('x'), p.money < E.fare(s, 'shin'));
+      if (here.air) add('sub ride', `飛行機 ${money(E.fare(s, 'air'))}`, () => play('f'), p.money < E.fare(s, 'air'));
+      add('main', 'さいころを振る', () => play('r'));
+    }
+    else if (s.phase === 'move') {
+      if (s.fly && s.fly !== 'shin') { say.append(el('b', '', FLY[s.fly] + 'で ひとっとび'), el('br'), '行き先：' + placeName(pick)); add('sub', '一覧から', destList); add('main', 'ここへ飛ぶ', () => play('m', pick)); }
+      else { const sum = s.dice.reduce((a, b) => a + b, 0); say.append(el('b', '', s.fly ? `新幹線で ${sum}駅まで進めます` : `${sum}マス進めます`), el('br'), '行き先：' + placeName(pick)); add('sub', 'おすすめ', () => { pick = hint(); camMode = 'follow'; }); add('main', pick === s.dest ? '目的地へ出発！' : 'ここに進む', () => play('m', pick)); }
+    }
+    else if (s.phase === 'shop') { if (!shopHidden) { shopView(); say.append('お買い物中'); } else { say.append(here.name + (here.dream ? '' : '駅') + 'にいます'); add('sub', 'お店を見る', () => { shopHidden = false; }); add('main', '番をおわる', () => play('e')); } }
+    else if (s.phase === 'pick' || s.phase === 'game') { askView(); say.append(s.phase === 'game' ? 'ミニゲーム中' : 'どれにするか えらんでね'); }
     return;
   }
-  say.append(el('b', '', label(s.turn) + 'さんの番'), '…');
+  say.append(el('b', '', label(s.turn) + 'さんの番'), s.phase === 'pick' ? '（えらんでいます）' : s.phase === 'game' ? '（ミニゲーム中）' : '…');
   if (late && me >= 0 && !isAuto(s.turn)) add('sub', label(s.turn) + 'さんを おまかせに', () => act([0, s.turn, 'a'], false));
 }
 const hint = () => { const s = S(), a = E.think(Object.assign({}, s, { cfg: { years: s.cfg.years, level: 2 } }), me); return a ? a[3] : s.opts[0].to; };
-function placeName(id) { const n = M.nodes[id]; if (n.type === 's') return n.name + '駅' + (id === S().dest ? '（目的地）' : ''); const d = M.dist(id); let best = null; for (const st of M.stations) if (!best || d[st.id] < d[best.id]) best = st; return `${best.name}の近くの${n.type === 'b' ? '青' : n.type === 'r' ? '赤' : 'カード'}マス`; }
+const KIND = { b: '青', r: '赤', c: 'カード', q: 'ふしぎ', g: 'あそび' };
+function placeName(id) { const n = M.nodes[id], s = S(); if (n.type === 's') return n.name + (n.dream ? '' : '駅') + (id === s.dest ? '（目的地）' : ''); const trap = s.traps[id] ? '（影マス！）' : ''; if (n.cruise) return `クルーズ船の${KIND[n.type]}マス`; const d = M.dist(id); let best = null; for (const st of M.stations) if (!best || d[st.id] < d[best.id]) best = st; return `${best.name}の近くの${KIND[n.type]}マス${trap}`; }
+function destList() {                                // 飛ぶ先を、一覧からえらぶ
+  const s = S(), B = $('menuBox'), d = M.dist(s.dest), close = () => $('menu').classList.remove('on'); head(B, '行き先をえらぶ', '目的地に近い順です');
+  const list = el('div', 'two'); for (const o of s.opts.slice().sort((a, b) => d[a.to] - d[b.to] || a.to - b.to)) { const n = M.nodes[o.to], it = el('div', 'item'), sp = el('span', '', n.name); it.style.setProperty('--c', o.to === s.dest ? '#ff5f8d' : '#8fd3ff'); sp.append(el('i', '', `${n.area}・${o.to === s.dest ? '目的地！' : `目的地まで ${d[o.to]}マス`}`)); it.append(sp, btn('main', 'ここ', () => { pick = o.to; key = ''; close(); })); list.append(it); } B.append(list);
+  const r = el('div', 'row sticky'); r.append(btn('sub', 'とじる', close)); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
+}
+
+// ---------- えらぶ窓と、ミニゲーム ----------
+let stopRun = null;
+function askView() {
+  const s = S(), a = s.ask, B = $('askBox'); if (!a) return; const row = el('div', 'row'), art = (kind, w = 130, h = 100) => anim(w, h, (q, t) => DR.art(q, kind, w / 2, h / 2, 1, t)), go = (cls, text, x) => row.append(btn(cls, text, () => play('k', x)));
+  if (a.kind === 'stop') { stopGame(B, a); $('ask').classList.add('on'); return; }
+  stopRun = null;
+  if (a.kind === 'box') { head(B, 'なぞの箱を見つけた'); B.append(art('quest'), el('p', 'c', 'あけてみる？\nいい物かもしれないし、そうでもないかも…')); go('sub', 'そっとしておく', 1); go('main', 'あけてみる', 0); }
+  else if (a.kind === 'wish') { head(B, 'ランプの精'); B.append(art('wand'), el('p', 'c', '「願いを1つ、かなえよう」')); go('main gold', 'お金がほしい', 0); go('main gold', 'カードを2枚', 1); go('main gold', 'お店を大きく', 2); }
+  else if (a.kind === 'chest') {
+    head(B, 'たからばこ えらび', '1つだけ あけられます。\nお宝・カード・影っこ のどれかが入っています。');
+    const l = el('div', 'chests'); for (let i = 0; i < 3; i++) { const b = btn('chestb', '', () => play('k', i)); b.setAttribute('aria-label', `${i + 1}つめの箱`); b.append(anim(92, 86, (q, t) => DR.chest(q, 46, 52 + Math.sin(t * 5 + i * 2) * 2.5, 1.15, 0, null, t)), el('span', '', ['ひだり', 'まんなか', 'みぎ'][i])); l.append(b); } B.append(l);
+  }
+  else if (a.kind === 'hl') {
+    head(B, '上か下か ばいばいゲーム', '次の数（1〜13）は、いまの数より上？ 下？\n当たるたびに賞金が2倍。はずれると0です。（5回まで）');
+    const c = el('div', 'numcard', String(a.cur)); B.append(c, el('p', 'c pot', `いまの賞金 ${fmt(a.pot)}　${a.n}回 成功`)); go('main', '上！', 0); go('main', '下！', 1); if (a.n) go('sub', 'やめて もらう', 2);
+  }
+  else if (a.kind === 'take') {
+    head(B, 'のっとり契約書', 'どの物件を買い取りますか？（その物件の値段をはらいます）');
+    const list = el('div', 'two'); a.ids.forEach((id, i) => { const pr = M.props[id], o = s.owner[id], it = el('div', 'item'), sp = el('span', '', pr.name + stars(s.lv[id])); it.style.setProperty('--c', DR.COL[o]); sp.append(el('i', '', `${M.nodes[pr.st].name}・${label(o)}さん・年の収益 ${money(E.yieldOf(s, me, pr))}`)); const b = btn('main', money(E.value(s, id)), () => play('k', i)); b.disabled = s.seats[me].money < E.value(s, id); it.append(sp, b); list.append(it); }); B.append(list);
+  }
+  B.append(row); $('ask').classList.add('on'); B.scrollTop = 0;
+}
+// ぴったり停車：行ったり来たりする電車を、ホームの★に合わせて止める
+function stopGame(B, a) {
+  if (stopRun && stopRun.q === S().q) return; const run = stopRun = { q: S().q, t0: now(), at: null }, w = 300, h = 120, target = 0.72, where = () => { const u = (now() - run.t0) / 1000; return 0.5 - 0.5 * Math.cos(u * 2.6 + Math.sin(u * 1.3) * 0.5); };
+  head(B, 'ぴったり停車チャレンジ', `電車の先頭が ホームの★に重なった時に ブレーキ！\nぴったりなら 賞金 ${fmt(a.base)}`);
+  const msg = el('p', 'c pot', 'よーく ねらって…'), bt = btn('main', 'ブレーキ！', () => finish());
+  const finish = () => { if (run.at != null || stopRun !== run) return; run.at = where(); const score = clamp(Math.round(100 - Math.abs(run.at - target) * 420), 0, 100); snd.brake(); msg.textContent = `ぴったり度 ${score}点！`; bt.disabled = true; setTimeout(() => { const s = S(); if (stopRun === run && s && s.phase === 'game' && s.q === run.q) play('g', score); }, 900); };
+  B.append(anim(w, h, (q, t) => {
+    const x = 26 + (w - 52) * (run.at != null ? run.at : where()), tx = 26 + (w - 52) * target; if (run.at == null && now() - run.t0 > 12000) finish();
+    const sky = q.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, '#141a52'); sky.addColorStop(1, '#2b3a8c'); q.fillStyle = sky; DR.rr(q, 0, 0, w, h, 14); q.fill(); q.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 0; i < 14; i++) q.fillRect((i * 67) % w, 8 + (i * 29) % 34, 1.6, 1.6); q.fillStyle = '#cfd6ff'; q.fillRect(tx - 40, 66, 44, 30); q.fillStyle = '#8f9be0'; q.fillRect(tx - 40, 66, 44, 4); q.fillStyle = '#ffe27a'; q.fillRect(tx - 2, 40, 4, 56); q.fillStyle = '#fff36a'; DR.star(q, tx, 34 - Math.abs(Math.sin(t * 4)) * 4, 10, 0);
+    q.strokeStyle = '#3b2d22'; q.lineWidth = 6; q.beginPath(); q.moveTo(0, 99); q.lineTo(w, 99); q.stroke(); q.setLineDash([5, 6]); q.strokeStyle = '#f4e8c8'; q.lineWidth = 2.4; q.stroke(); q.setLineDash([]);
+    DR.train(q, x - 46, 84, 0.85, run.at != null ? 0 : t);
+  }), msg); const row = el('div', 'row'); row.append(bt); B.append(row); B.scrollTop = 0;
+}
 
 // ---------- 買い物・カード・持ち物 ----------
 const head = (B, title, text) => { B.replaceChildren(el('h2', '', title)); if (text) B.append(el('p', 'c', text)); };
-function propRow(pr, right, color) { const d = el('div', 'item'); d.style.setProperty('--c', color || '#5b6bd0'); const sp = el('span', '', pr.name); sp.append(el('i', '', `${M.CAT[pr.cat]}・収益 ${pr.rate}%（年 ${money(Math.floor(pr.price * pr.rate / 100))}）`)); d.append(sp, right); return d; }
+function propRow(pr, right, color, s, seat) {   // seat＝この人が持った時の収益を見せる
+  const d = el('div', 'item'), lv = s ? s.lv[pr.id] : 0, o = s ? s.owner[pr.id] : -1, who = o >= 0 ? o : seat, yr = s && who != null && who >= 0 ? E.yieldOf(s, who, pr) : Math.floor(pr.price * pr.rate / 100); d.style.setProperty('--c', color || '#5b6bd0');
+  const sp = el('span', '', pr.name + stars(lv)); if (s && seat != null && seat >= 0 && pr.who === s.seats[seat].char) sp.append(el('em', 'oshi', '推し 2倍')); sp.append(el('i', '', `${M.CAT[pr.cat]}・収益 ${pr.rate}%（年 ${money(yr)}）`)); d.append(sp, right); return d;
+}
 function shopView() {
-  const s = S(), p = s.seats[me], st = M.nodes[p.at], B = $('shopBox'), top = B.scrollTop, same = $('shop').classList.contains('on');
-  head(B, `${st.name}駅の物件`, `持っているお金 ${fmt(p.money)}${p.half ? '　半額はんこ使えます' : ''}`);
+  const s = S(), p = s.seats[me], st = M.nodes[p.at], B = $('shopBox'), top = B.scrollTop, same = $('shop').classList.contains('on'), max = E.handMax(p);
+  const tags = [p.free ? 'ただ券' : p.half ? '半額はんこ' : '', p.reform ? 'リフォーム券' : '', s.eco < 0 ? '不景気で2割引' : ''].filter(Boolean);
+  head(B, `${st.name}${st.dream ? '' : '駅'}の物件`, `持っているお金 ${fmt(p.money)}`); if (tags.length) { const t = el('p', 'c tags'); tags.forEach(x => t.append(el('em', '', x))); B.append(t); }
   const left = st.props.filter(x => s.owner[x] !== me), others = st.props.some(x => s.owner[x] >= 0 && s.owner[x] !== me);
   B.append(el('p', 'c', E.mono(s, p.at) === me ? '独占中！ この駅の収益は2倍です' : others ? 'ほかの人の物件もあります' : `あと${left.length}つで独占（収益2倍）`));
   const list = el('div', 'two');
-  for (const x of st.props) { const pr = M.props[x], o = s.owner[x], cost = E.price(s, me, x); let right; if (o >= 0) right = el('b', '', o === me ? 'あなたの物件' : label(o) + 'さん'); else { right = btn('main', money(cost), () => play('b', x)); right.disabled = p.money < cost; right.setAttribute('aria-label', `${pr.name}を${fmt(cost)}で買う`); } list.append(propRow(pr, right, o >= 0 ? DR.COL[o] : null)); }
+  for (const x of st.props) {
+    const pr = M.props[x], o = s.owner[x]; let right;
+    if (o === me) { if (s.lv[x] >= 2) right = el('b', '', 'さいだい★★'); else { const cost = E.upCost(s, me, x); right = btn('main up', `増築 ${money(cost)}`, () => play('u', x)); right.disabled = p.money < cost; right.setAttribute('aria-label', `${pr.name}を${fmt(cost)}で増築する`); } }
+    else if (o >= 0) right = el('b', '', label(o) + 'さん');
+    else { const cost = E.price(s, me, x); right = btn('main', cost ? money(cost) : 'ただ！', () => play('b', x)); right.disabled = p.money < cost; right.setAttribute('aria-label', `${pr.name}を${fmt(cost)}で買う`); }
+    list.append(propRow(pr, right, o >= 0 ? DR.COL[o] : null, s, me));
+  }
   B.append(list);
-  if (st.shop) { B.append(el('h3', '', `カード売り場（${p.cards.length}/${E.HAND}まい持っています）`)); const cl = el('div', 'two'); for (const c of E.shopCards()) { const d = E.CARDS[c], it = el('div', 'item'); it.style.setProperty('--c', '#ffc93c'); const sp = el('span', '', d.name); sp.append(el('i', '', d.desc)); const b = btn('main gold', money(d.price), () => play('B', c)); b.disabled = p.money < d.price || p.cards.length >= E.HAND; it.append(sp, b); cl.append(it); } B.append(cl); }
+  if (st.shop) { B.append(el('h3', '', `カード売り場（${p.cards.length}/${max}まい持っています）${p.char === 2 ? '　みにぃは半額！' : ''}`)); const cl = el('div', 'two'); for (const c of E.shopCards(s, p.at)) { const d = E.CARDS[c], cost = E.cardPrice(s, me, c), it = el('div', 'item'); it.style.setProperty('--c', '#ffc93c'); const sp = el('span', '', d.name); sp.append(el('i', '', d.desc)); const b = btn('main gold', money(cost), () => play('B', c)); b.disabled = p.money < cost || p.cards.length >= max; it.append(sp, b); cl.append(it); } B.append(cl); }
   const r = el('div', 'row sticky'); r.append(btn('sub', '地図を見る', () => { shopHidden = true; $('shop').classList.remove('on'); key = ''; }), btn('main', '買い物をおわる', () => play('e'))); B.append(r);
   $('shop').classList.add('on'); B.scrollTop = same ? top : 0;
 }
 function handView() {
-  const s = S(), p = s.seats[me], B = $('handBox'); head(B, 'あなたのカード', p.used ? 'この番は、もうカードを使いました' : '使えるのは、さいころの前に1枚だけです');
-  const others = [0, 1, 2, 3].filter(i => i !== me);
+  const s = S(), p = s.seats[me], B = $('handBox'), close = () => $('hand').classList.remove('on'); head(B, `あなたのカード（${p.cards.length}/${E.handMax(p)}まい）`, p.used ? 'この番は、もうカードを使いました' : '使えるのは、さいころの前に1枚だけです');
+  const others = [0, 1, 2, 3].filter(i => i !== me), canTake = M.props.some(q => s.owner[q.id] >= 0 && s.owner[q.id] !== me && E.value(s, q.id) <= p.money);
   p.cards.forEach((c, idx) => {
     const d = E.CARDS[c], it = el('div', 'item'); it.style.setProperty('--c', '#ffc93c'); const sp = el('span', '', d.name); sp.append(el('i', '', d.desc)); it.append(sp);
-    const no = p.used || d.keep || (d.key === 'leaf' && s.tanuki !== me);
+    const no = p.used || d.keep || (d.key === 'leaf' && s.tanuki !== me) || (d.key === 'take' && !canTake) || (d.hand && p.cards.length < 2);
     if (d.keep) it.append(el('b', '', '自動で効く'));
-    else { const b = btn('main gold', '使う', () => { if (!d.foe && !d.num) { $('hand').classList.remove('on'); play('c', idx); return; } const nums = el('div', 'nums'); if (d.num) for (let n = 1; n <= 6; n++) nums.append(btn('sub', String(n), () => { $('hand').classList.remove('on'); play('c', idx, n); })); else for (const i of others) nums.append(btn('sub', label(i), () => { $('hand').classList.remove('on'); play('c', idx, i); })); head(B, d.name, d.num ? '何マス進みますか？' : 'だれに使いますか？'); const r = el('div', 'row sticky'); r.append(btn('sub', 'もどる', handView)); B.append(nums, r); }); b.disabled = no; it.append(b); }
+    else {
+      const b = btn('main gold', '使う', () => {
+        if (!d.foe && !d.num && !d.hand) { close(); play('c', idx); return; } const nums = el('div', 'nums');
+        if (d.num) for (let n = 1; n <= 6; n++) nums.append(btn('sub', String(n), () => { close(); play('c', idx, n); }));
+        else if (d.hand) p.cards.forEach((c2, j) => { if (j !== idx) nums.append(btn('sub wide', E.CARDS[c2].name, () => { close(); play('c', idx, j); })); });
+        else for (const i of others) nums.append(btn('sub wide', label(i), () => { close(); play('c', idx, i); }));
+        head(B, d.name, d.num ? '何マス進みますか？' : d.hand ? 'どのカードを ふやしますか？' : 'だれに使いますか？'); const r = el('div', 'row sticky'); r.append(btn('sub', 'もどる', handView)); B.append(nums, r);
+      }); b.disabled = no; it.append(b);
+    }
     B.append(it);
   });
-  const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('hand').classList.remove('on'))); B.append(r); $('hand').classList.add('on'); B.scrollTop = 0;
+  const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', close)); B.append(r); $('hand').classList.add('on'); B.scrollTop = 0;
 }
 function owned(i) {
-  const s = S(), B = $('menuBox'), mine = M.props.filter(p => s.owner[p.id] === i); head(B, `${label(i)}さんの持ち物`, `お金 ${fmt(s.seats[i].money)}　物件 ${fmt(E.worth(s, i))}　年の収益 ${fmt(E.income(s, i))}`);
-  const list = el('div', 'two'); mine.forEach(p => { const d = el('div', 'item'); d.style.setProperty('--c', DR.COL[i]); const sp = el('span', '', p.name); sp.append(el('i', '', M.nodes[p.st].name + (E.mono(s, p.st) === i ? '（独占）' : ''))); d.append(sp, el('b', '', money(p.price))); list.append(d); }); B.append(list);
+  const s = S(), B = $('menuBox'), p = s.seats[i], mine = M.props.filter(q => s.owner[q.id] === i), sk = E.SKILL[p.char], close = () => $('menu').classList.remove('on'); head(B, `${label(i)}さんの持ち物`, `お金 ${fmt(p.money)}　物件 ${fmt(E.worth(s, i))}\n年の収益 ${fmt(E.income(s, i))}　駅スタンプ ${p.nst}こ`);
+  const skill = el('p', 'c skill'); skill.append(el('em', '', `特技「${sk[0]}」`), sk[1]); B.append(skill);
+  const st = [s.tanuki === i ? '影の大王がついている' : '', s.fairy === i ? `青りんごの精（あと${s.fairyLeft}回）` : '', p.shield > 0 ? `影よけランタン（あと${p.shield}回）` : '', p.half ? '半額はんこ' : '', p.free ? 'ただ券' : '', p.reform ? 'リフォーム券' : '', p.boost ? '満員御礼の札' : '', p.rest ? '1回休み' : '', p.slow ? 'のろのろ亀' : ''].filter(Boolean); if (st.length) { const t = el('p', 'c tags'); st.forEach(x => t.append(el('em', '', x))); B.append(t); }
+  const list = el('div', 'two'); mine.forEach(q => { const d = el('div', 'item'); d.style.setProperty('--c', DR.COL[i]); const sp = el('span', '', q.name + stars(s.lv[q.id])); sp.append(el('i', '', M.nodes[q.st].name + (E.mono(s, q.st) === i ? '（独占）' : '') + `・年 ${money(E.yieldOf(s, i, q))}`)); d.append(sp, el('b', '', money(E.value(s, q.id)))); list.append(d); }); B.append(list);
   if (!mine.length) B.append(el('p', 'c', 'まだ物件はありません'));
-  if (i !== me) B.append(el('p', 'c', `カード ${s.seats[i].cards.length}まい`));
-  const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('menu').classList.remove('on'))); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
+  B.append(el('p', 'c', i === me ? `カード：${p.cards.map(c => E.CARDS[c].name).join('、') || 'なし'}` : `カード ${p.cards.length}まい`));
+  const r = el('div', 'row sticky'); if (i === me) r.append(btn('sub', 'スタンプ帳', stampView)); r.append(btn('main', 'とじる', close)); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
 }
 function stationView(id) {
-  const s = S(), st = M.nodes[id], B = $('menuBox'); head(B, `${st.name}駅`, `${st.area}${st.shop ? '・カード売り場あり' : ''}　目的地まで ${M.dist(s.dest)[id]}マス`);
-  const list = el('div', 'two'); for (const x of st.props) { const pr = M.props[x], o = s.owner[x]; list.append(propRow(pr, el('b', '', o >= 0 ? label(o) + 'さん' : money(pr.price)), o >= 0 ? DR.COL[o] : null)); } B.append(list);
+  const s = S(), st = M.nodes[id], B = $('menuBox'), flags = [st.area, st.shop ? 'カード売り場' : '', st.air ? '空港' : '', st.shin ? '新幹線' : ''].filter(Boolean).join('・'); head(B, `${st.name}${st.dream ? '' : '駅'}`, `${flags}\n目的地まで ${M.dist(s.dest)[id]}マス${me >= 0 ? (s.seats[me].stamps[id] ? '　スタンプ済み' : '　スタンプまだ') : ''}`);
+  if (s.fest && s.fest.node === id) B.append(el('p', 'c hot', s.fest.kind === 'm' ? `青りんごのライブ開催中（あと${s.fest.left}か月）` : `夢のパレード開催中（あと${s.fest.left}か月）`));
+  const list = el('div', 'two'); for (const x of st.props) { const pr = M.props[x], o = s.owner[x]; list.append(propRow(pr, el('b', '', o >= 0 ? label(o) + 'さん' : money(pr.price)), o >= 0 ? DR.COL[o] : null, s, me)); } B.append(list);
+  if (st.shop) B.append(el('h3', '', '売っているカード'), el('p', '', E.shopCards(s, id).map(c => E.CARDS[c].name).join('、')));
   const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('menu').classList.remove('on'))); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
 }
+function stampView() {
+  const s = S(), p = s.seats[me], B = $('menuBox'), next = E.STAMP_AT.find(n => n > p.nst); head(B, '駅スタンプ帳', `${p.nst} / ${M.stations.length}こ` + (next ? `　次のごほうびは ${next}こ` : '　ぜんぶ集めました！') + '\n地方の駅をぜんぶ回ると、制覇ボーナスがもらえます');
+  for (const area of M.AREAS) { const l = M.areas[area], got = l.filter(x => p.stamps[x]).length, h = el('h3', '', `${area}　${got}/${l.length}`), box = el('div', 'stamps'); if (got === l.length) h.append(el('em', 'oshi', '制覇！')); for (const x of l) box.append(el('span', p.stamps[x] ? 'on' : '', M.nodes[x].name)); B.append(h, box); }
+  const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('menu').classList.remove('on'))); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
+}
+// 総資産のうつりかわりのグラフ
+function chart(s) {
+  const w = 300, h = 124, d = 2, c = el('canvas', 'chart'), q = c.getContext('2d'), Hs = s.hist, n = Hs.length; c.width = w * d; c.height = h * d; q.scale(d, d); if (n < 2) return c;
+  const all = Hs.flat(), mx = Math.max(1000, ...all), mn = Math.min(0, ...all), X = k => 10 + (w - 20) * k / (n - 1), Y = v => h - 16 - (h - 34) * (v - mn) / (mx - mn);
+  q.fillStyle = 'rgba(10,14,46,.55)'; DR.rr(q, 0, 0, w, h, 12); q.fill(); q.strokeStyle = 'rgba(255,255,255,.14)'; q.lineWidth = 1; for (let y = 1; y <= s.year; y++) { const x = X(Math.min(n - 1, y * 12)); q.beginPath(); q.moveTo(x, 12); q.lineTo(x, h - 14); q.stroke(); DR.txt(q, y + '年', x - 3, h - 7, 9, '#b9bce6', 'right'); }
+  if (mn < 0) { q.strokeStyle = 'rgba(255,140,160,.5)'; q.beginPath(); q.moveTo(8, Y(0)); q.lineTo(w - 8, Y(0)); q.stroke(); }
+  [0, 1, 2, 3].forEach(i => { q.strokeStyle = DR.COL[i]; q.lineWidth = i === me ? 3.4 : 2; q.lineJoin = 'round'; q.beginPath(); Hs.forEach((r, k) => k ? q.lineTo(X(k), Y(r[i])) : q.moveTo(X(k), Y(r[i]))); q.stroke(); q.fillStyle = DR.COL[i]; q.beginPath(); q.arc(X(n - 1), Y(Hs[n - 1][i]), 3.4, 0, TAU); q.fill(); });
+  DR.txt(q, '総資産のうつりかわり', 10, 9, 10, '#ffe27a', 'left'); DR.txt(q, 'いちばん上 ' + money(mx), w - 10, 9, 9, '#b9bce6', 'right'); return c;
+}
 function settleView() {
-  const s = S(), last = s.log[s.log.length - 1], B = $('settleBox'); head(B, `${last.year}年目の決算`);
+  const s = S(), last = s.log[s.log.length - 1], B = $('settleBox'); head(B, `${last.year}年目の決算`, last.eco > 0 ? '好景気で、収益が1.2倍になりました' : last.eco < 0 ? '不景気で、収益が0.8倍になりました' : '');
   const tb = el('table'), th = el('tr'); ['社長', '収益', '総資産'].forEach(x => th.append(el('th', '', x))); tb.append(th);
-  for (const r of last.rows.slice().sort((a, b) => b.total - a.total)) { const tr = el('tr', r.s === me ? 'me' : ''); tr.append(el('td', '', label(r.s)), el('td', '', '+' + money(r.inc + r.master)), el('td', '', money(r.total))); tb.append(tr); }
-  B.append(tb); for (const r of last.rows) if (r.master) B.append(el('p', 'c', `${label(r.s)}さんは「ふくい名人」！ +${money(r.master)}`));
-  const top = last.rows.slice().sort((a, b) => b.total - a.total)[0]; B.append(avatar(s.seats[top.s].char, 92, 100, 0.76, 'dance', 'joy'));
+  for (const r of last.rows.slice().sort((a, b) => b.total - a.total)) { const tr = el('tr', r.s === me ? 'me' : ''); tr.append(el('td', '', label(r.s) + (r.boost ? '（満員御礼）' : '')), el('td', '', '+' + money(r.sum)), el('td', '', money(r.total))); tb.append(tr); }
+  B.append(tb); const aw = el('div', 'awards'); for (const r of last.rows) for (const [name, v] of r.aw) { const a = el('p', 'c'); a.append(el('em', 'oshi', name), `${label(r.s)}さん +${money(v)}`); aw.append(a); } if (aw.children.length) B.append(el('h3', '', '今年の表彰'), aw);
+  B.append(chart(s)); const top = last.rows.slice().sort((a, b) => b.total - a.total)[0]; const av = avatar(s.seats[top.s].char, 92, 100, 0.76, 'dance', 'joy'); av.style.width = '92px'; av.style.height = '100px'; B.append(av);
   const ok = btn('main', last.year >= s.cfg.years ? '最終結果へ' : '次の年へ', () => { $('settle').classList.remove('on'); play('n'); }); const row = el('div', 'row sticky'); row.append(btn('sub', '地図を見る', () => $('settle').classList.remove('on')), ok); if (me >= 0 && !s.seats[me].ok) B.append(row); $('settle').classList.add('on'); B.scrollTop = 0;
 }
 function fin() {
   const s = S(), B = $('finBox'), rk = E.rank(s); head(B, '最終結果'); AOBGM.drums(2); snd.finale(); burst(5);
-  const list = el('div', 'two'); rk.forEach((i, n) => { const d = el('div', 'r' + (n ? '' : ' first')), p = s.seats[i]; const sp = el('span', '', label(i)); sp.append(el('i', '', `到着${p.stat.dest}回`), el('i', '', `いたずら${p.stat.prank}回`)); d.append(el('div', 'n', String(n + 1)), avatar(p.char, 52, 56, 0.44, n === 0 ? 'cheer' : n === 3 ? 'cry' : 'wave', n === 0 ? 'joy' : n === 3 ? 'cry' : 'n'), sp, el('b', '', money(E.assets(s, i)))); list.append(d); }); B.append(list);
-  const a = s.seats[rk[0]].char, z = s.seats[rk[3]].char, q = el('p', 'c', `${CAST[a].name}「${WORDS.win[a]}」`); q.style.cssText = 'color:#ffe27a;margin-top:6px'; const q2 = el('p', 'c', `${CAST[z].name}「${WORDS.last[z]}」`); q2.style.color = '#b9c4ff'; B.append(q, q2);
+  const list = el('div', 'two'); rk.forEach((i, n) => { const d = el('div', 'r' + (n ? '' : ' first')), p = s.seats[i]; const sp = el('span', '', label(i)); sp.append(el('i', '', `到着${p.stat.dest}回・物件${E.count(s, i)}こ`), el('i', '', `スタンプ${p.nst}こ`)); d.append(el('div', 'n', String(n + 1)), avatar(p.char, 52, 56, 0.44, n === 0 ? 'cheer' : n === 3 ? 'cry' : 'wave', n === 0 ? 'joy' : n === 3 ? 'cry' : 'n'), sp, el('b', '', money(E.assets(s, i)))); list.append(d); }); B.append(list);
+  const a = s.seats[rk[0]].char, z = s.seats[rk[3]].char, q = el('p', 'c', `${CAST[a].name}「${WORDS.win[a]}」`); q.style.cssText = 'color:#ffe27a;margin-top:6px'; const q2 = el('p', 'c', `${CAST[z].name}「${WORDS.last[z]}」`); q2.style.color = '#b9c4ff'; B.append(q, q2, chart(s));
+  const aw = el('div', 'awards'), best = (name, f, unit, min = 1) => { const v = [0, 1, 2, 3].map(f), mx = Math.max(...v); if (mx < min) return; const p = el('p', 'c'); p.append(el('em', 'oshi', name), [0, 1, 2, 3].filter(i => v[i] === mx).map(label).join('・') + `さん（${mx}${unit}）`); aw.append(p); };
+  best('到着王', i => s.seats[i].stat.dest, '回'); best('スタンプ王', i => s.seats[i].nst, 'こ', 2); best('独占王', i => M.stations.reduce((n, st) => n + (E.mono(s, st.id) === i ? 1 : 0), 0), '駅'); best('増築の名人', i => s.seats[i].stat.up, '回'); best('カード名人', i => s.seats[i].stat.used, '枚'); best('ミニゲーム名人', i => s.seats[i].stat.game, '勝'); best('大王のお気に入り', i => s.seats[i].stat.prank, '回');
+  if (aw.children.length) B.append(el('h3', '', '旅の表彰'), aw);
   const r = el('div', 'row sticky'); r.append(btn('sub', 'おわる', () => leave()), btn('sub', '地図を見る', () => { $('fin').classList.remove('on'); camMode = 'all'; key = ''; }), btn('main', 'もう一回', () => { $('fin').classList.remove('on'); if (link.local) solo(); else act(['N', room.game], false); })); B.append(r); $('fin').classList.add('on'); B.scrollTop = 0;
   if (link.local) store(SOLO, null);
 }
 
 // ---------- 画面の移り変わり ----------
-function go(n) { screen = n; for (const x of ['title', 'join', 'lobby']) $(x).classList.toggle('on', x === n); $('game').classList.toggle('on', n === 'game'); if (n !== 'game') { for (const x of ['shop', 'hand', 'settle', 'fin', 'menu', 'help']) $(x).classList.remove('on'); clearSteps(); } key = ''; lobbyKey = ''; cam.ready = false; special = null; if (n === 'game') awake(); AOBGM.drums(0); if (n === 'title') title(); }
+function go(n) { screen = n; for (const x of ['title', 'join', 'lobby']) $(x).classList.toggle('on', x === n); $('game').classList.toggle('on', n === 'game'); if (n !== 'game') { for (const x of POPS) $(x).classList.remove('on'); clearSteps(); } key = ''; lobbyKey = ''; cam.ready = false; special = null; if (n === 'game') awake(); AOBGM.drums(0); if (n === 'title') title(); }
 function begin() { me = mySeat(); if (me < 0) return; go('game'); const s = S(); V.tok = []; syncV(); if (s.out.length) { V.actor = 0; camMode = 'follow'; } }
 let lock = null; async function awake() { try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) { lock = null; } }
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (screen === 'game') awake(); link.poke(); if (ac && ac.state !== 'running') ac.resume().catch(() => {}); });
@@ -357,22 +519,22 @@ const INAPP = matchMedia("(display-mode:standalone)").matches || matchMedia("(di
 function full() { const d = document.documentElement; if (!INAPP && P.full && !document.fullscreenElement && d.requestFullscreen && matchMedia('(pointer:coarse)').matches) d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); }
 function ready() { const n = $('name').value.trim().slice(0, 8); if (!n) { $('name').classList.add('need'); $('msg').textContent = 'なまえを入れてください'; $('name').focus(); return false; } P.name = n; save(); $('name').classList.remove('need'); $('msg').textContent = ''; return true; }
 const joinMe = () => link.send(['J', P.id, P.name, P.char]);
-async function wait(b, fn) { const t = b.textContent; b.disabled = true; b.textContent = 'おまちください…'; try { await fn(); } catch (e) { const no = e && e.message === 'room'; ($('join').classList.contains('on') ? $('jmsg') : $('msg')).textContent = no ? 'その番号の部屋は見つかりません' : e && e.message === 'full' ? '部屋がいっぱいです。しばらくしてからどうぞ' : 'つながりませんでした。電波を確かめて、もう一度どうぞ'; } b.disabled = false; b.textContent = t; }
+async function wait(b, fn) { const t = b.textContent; b.disabled = true; b.textContent = 'おまちください…'; try { await fn(); } catch (e) { const no = e && e.message === 'room'; ($('join').classList.contains('on') ? $('jmsg') : $('msg')).textContent = no ? 'その番号の部屋は見つかりません' : e && e.message === 'full' ? '部屋がいっぱいです。しばらくしてからどうぞ' : e && e.message === 'ver' ? 'この部屋は、ちがう版で作られています。みんなで画面を読み込み直して、部屋を作り直してください' : 'つながりませんでした。電波を確かめて、もう一度どうぞ'; } b.disabled = false; b.textContent = t; }
 function online() { if (API) return true; $('msg').textContent = 'みんなで遊ぶ機能は、まだ準備中です（ひとりでは遊べます）'; return false; }
 const store2 = r => { if (!P.test) store('aosu_room', { r, at: Date.now() }); };
 const digitsOf = v => String(v).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\D/g, '');
 function enter(b, v) {
   const r = digitsOf(v); if (!/^[1-9]\d{3}$/.test(r)) { $('jmsg').textContent = '4けたの番号を入れてください'; return; } full();
-  wait(b, async () => { reset(); await link.join(r); store2(r); rebuild(); if (S() && mySeat() >= 0) { begin(); if (S().seats[me].away) act([0, me, 'z'], false); } else { go('lobby'); if (!S() && !room.people.some(p => p.id === P.id) && room.people.length < 4) joinMe(); } });
+  wait(b, async () => { reset(); await link.join(r); if ((link.log.find(e => e[0] === 'V') || [])[1] !== VER) { link.stop(); link.r = ''; reset(); throw new Error('ver'); } rebuild(); store2(r); if (S() && mySeat() >= 0) { begin(); if (S().seats[me].away) act([0, me, 'z'], false); } else { go('lobby'); if (!S() && !room.people.some(p => p.id === P.id) && room.people.length < 4) joinMe(); } });
 }
 function sayBye(ev) { fetch(API, { method: 'POST', keepalive: true, body: JSON.stringify({ op: 'add', r: link.r, n: 0, ev }) }).catch(() => {}); }
 function leave() {
   if (!link.local && S() && mySeat() >= 0 && S().phase !== 'over' && !S().seats[mySeat()].away) sayBye([0, mySeat(), 'a']); else if (!link.local && !S() && link.r) sayBye(['L', P.id]);
   link.stop(); link.r = ''; reset(); if (lock) lock.release().catch(() => {}); $('net').classList.remove('on'); go('title');
 }
-function solo(log) { reset(); link.practice(newId() + newId(), log); if (!log) { link.send(['O', P.years, P.level]); joinMe(); go('lobby'); } else { rebuild(); if (S()) begin(); else go('lobby'); } }
+function solo(log) { reset(); link.practice(newId() + newId(), log); if (!log) { link.send(['V', VER]); link.send(['O', P.years, P.level]); joinMe(); go('lobby'); } else { rebuild(); if (S()) begin(); else go('lobby'); } }
 $('bSolo').addEventListener('click', () => { snd.tap(); if (!ready()) return; full(); solo(); });
-$('bNew').addEventListener('click', e => { snd.tap(); if (!ready() || !online()) return; full(); wait(e.currentTarget, async () => { reset(); const r = await link.create([['O', P.years, P.level], ['J', P.id, P.name, P.char]]); store2(r); go('lobby'); }); });
+$('bNew').addEventListener('click', e => { snd.tap(); if (!ready() || !online()) return; full(); wait(e.currentTarget, async () => { reset(); const r = await link.create([['V', VER], ['O', P.years, P.level], ['J', P.id, P.name, P.char]]); store2(r); go('lobby'); }); });
 $('bJoin').addEventListener('click', () => { snd.tap(); if (!ready() || !online()) return; $('jmsg').textContent = ''; $('code').value = hashRoom; go('join'); if (!hashRoom) $('code').focus(); });
 $('jBack').addEventListener('click', () => { snd.tap(); go('title'); });
 $('jGo').addEventListener('click', e => { snd.tap(); enter(e.currentTarget, $('code').value); }); $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('jGo').click(); });
@@ -382,9 +544,10 @@ $('bBgm').addEventListener('click', () => { P.bgm = !P.bgm; save(); AOBGM.on(P.b
 $('name').addEventListener('change', () => { P.name = $('name').value.trim().slice(0, 8); save(); $('name').classList.remove('need'); }); $('name').addEventListener('keydown', e => { if (e.key === 'Enter') $('name').blur(); });
 function title() {
   $('name').value = P.name; const C = $('chars'); if (!C.children.length) NARABI.forEach(i => { const m = CAST[i], b = btn('ch', '', () => { P.char = i; save(); title(); }); b.setAttribute('aria-label', m.name); b.append(avatar(i, 56, 62, 0.48, 'idle', 'n'), el('span', m.name.length > 6 ? 'long' : '', m.name)); C.append(b); }); [...C.children].forEach((b, k) => { const on = NARABI[k] === P.char; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); mark();
+  const sk = E.SKILL[P.char]; $('skill').replaceChildren(el('em', '', `特技「${sk[0]}」`), sk[1]);
   const A = $('again'); A.replaceChildren(); const o = P.test ? null : load('aosu_room', null), q = load(SOLO, null);
   if (o && API && Date.now() - o.at < 86400000) A.append(btn('sub on', `つづき（部屋 ${o.r}）`, b => { if (ready()) enter(b, o.r); }));
-  if (q && Date.now() - q.at < 86400000 * 14) A.append(btn('sub on', 'ひとり旅のつづき', () => { if (ready()) { full(); solo(q.log); } }));
+  if (q && q.v === VER && Date.now() - q.at < 86400000 * 14) A.append(btn('sub on', 'ひとり旅のつづき', () => { if (ready()) { full(); solo(q.log); } }));
 }
 
 // ---------- 出発の前（待ち合わせ） ----------
@@ -397,9 +560,9 @@ function lobby() {
     $('lNote').textContent = fr.length ? 'コンピューターの席に、途中から入れます。' : 'いまは満席です。'; $('lStart').style.display = 'none'; return;
   }
   $('lTitle').textContent = local ? 'ひとり旅の準備' : '部屋の番号';
-  for (let i = 0; i < 4; i++) { const p = room.people[i], d = el('div', 'seat' + (p ? '' : ' cpu')); if (p) { d.append(avatar(p.char, 46, 50, 0.4, 'wave', 'joy')); const sp = el('span', '', p.name + (p.id === P.id ? '（あなた）' : '')); sp.append(el('i', '', CAST[p.char].name + (i || local ? '' : '・部屋をつくった人'))); d.append(sp); } else { const c = el('canvas'); c.width = c.height = 1; c.style.opacity = 0; d.append(c, el('span', '', local ? 'コンピューター' : 'あき')); d.lastChild.append(el('i', '', local ? '出発の時に決まります' : 'コンピューターが入ります')); } L2.append(d); }
+  for (let i = 0; i < 4; i++) { const p = room.people[i], d = el('div', 'seat' + (p ? '' : ' cpu')); if (p) { d.append(avatar(p.char, 46, 50, 0.4, 'wave', 'joy')); const sp = el('span', '', p.name + (p.id === P.id ? '（あなた）' : '')); sp.append(el('i', '', CAST[p.char].name + '・' + E.SKILL[p.char][0] + (i || local ? '' : '・部屋をつくった人'))); d.append(sp); } else { const c = el('canvas'); c.width = c.height = 1; c.style.opacity = 0; d.append(c, el('span', '', local ? 'コンピューター' : 'あき')); d.lastChild.append(el('i', '', local ? '出発の時に決まります' : 'コンピューターが入ります')); } L2.append(d); }
   const host = mine === 0, set = (n, v) => { if (!host) return; P[n] = v; save(); const o = { years: P.years, level: P.level }; act(['O', o.years, o.level], false); if (!link.local) { room.opt = o; } lobbyKey = ''; };
-  for (const [cap, n, list] of [['旅の長さ（1年で約15分）', 'years', [[1, '1年'], [2, '2年'], [3, '3年'], [5, '5年']]], ['コンピューター', 'level', [[0, 'よわい'], [1, 'ふつう'], [2, 'つよい']]]]) { const d = el('div', 'opt'); d.append(el('span', '', cap)); for (const [v, t] of list) { const b = btn('sub' + (room.opt[n] === v ? ' on' : ''), t, () => set(n, v)); b.disabled = !host && room.opt[n] !== v; d.append(b); } O.append(d); }
+  for (const [cap, n, list] of [['旅の長さ（1年で約15分）', 'years', [[1, '1年'], [2, '2年'], [3, '3年'], [5, '5年'], [10, '10年']]], ['コンピューター', 'level', [[0, 'よわい'], [1, 'ふつう'], [2, 'つよい']]]]) { const d = el('div', 'opt'); d.append(el('span', '', cap)); for (const [v, t] of list) { const b = btn('sub' + (room.opt[n] === v ? ' on' : ''), t, () => set(n, v)); b.disabled = !host && room.opt[n] !== v; d.append(b); } O.append(d); }
   $('lNote').textContent = mine < 0 ? 'この部屋は満席です。' : local ? '' : host ? 'そろったら「出発する」を押してください。' : `${room.people[0].name}さんが出発するのを待っています。`; $('lStart').disabled = !host; $('lStart').style.display = host ? '' : 'none';
 }
 $('lStart').addEventListener('click', () => { snd.tap(); full(); act(['S', room.game + 1], false); $('lStart').disabled = true; setTimeout(() => { $('lStart').disabled = false; }, 4000); }); $('lOut').addEventListener('click', () => { snd.tap(); leave(); });
@@ -407,17 +570,22 @@ $('lShare').addEventListener('click', async () => { snd.tap(); const url = locat
 
 // ---------- メニュー・ひとこと・説明・地図の操作 ----------
 for (const id of ['menu', 'help', 'hand']) $(id).addEventListener('click', e => { if (e.target === $(id)) $(id).classList.remove('on'); });
+const lookAt = id => { const n = M.nodes[id]; manual = { x: n.x, y: n.y, z: baseZ() * 0.8 }; camMode = 'manual'; key = ''; };
 function menu() {
   const B = $('menuBox'), s = S(), m = el('div', 'menu'), x = me >= 0 ? s.seats[me] : null; head(B, link.local ? 'メニュー' : 'メニュー（部屋 ' + link.r + '）');
+  const info = [`目的地の賞金 ${fmt(s.bonus)}`, s.eco > 0 ? `好景気（あと${s.ecoLeft}か月）` : s.eco < 0 ? `不景気（あと${s.ecoLeft}か月）` : '', s.fest ? `${M.nodes[s.fest.node].name}で${s.fest.kind === 'm' ? 'ライブ' : 'パレード'}（あと${s.fest.left}か月）` : '', Object.keys(s.traps).length ? `影マス ${Object.keys(s.traps).length}つ` : ''].filter(Boolean), t0 = el('p', 'c tags'); info.forEach(v => t0.append(el('em', '', v))); B.append(t0);
   const t = (on, a, b, fn) => m.append(btn('sub' + (on ? ' on' : ''), on ? a : b, fn)), close = () => $('menu').classList.remove('on');
   if (x && s.phase !== 'over') t(x.away, 'おまかせ中（もどる）', 'おまかせにする', () => { act([0, me, x.away ? 'z' : 'a'], false); close(); });
   t(P.fast, 'はやさ 2倍', 'はやさ ふつう', () => { P.fast = !P.fast; save(); menu(); }); t(P.bgm, '音楽 オン', '音楽 オフ', () => { P.bgm = !P.bgm; AOBGM.on(P.bgm); save(); menu(); }); t(P.se, '効果音 オン', '効果音 オフ', () => { P.se = !P.se; save(); menu(); });
-  m.append(btn('sub', 'あそびかた', () => { close(); help(); }), btn('sub', '目的地を見る', () => { close(); manual = null; camMode = 'manual'; const n = M.nodes[s.dest]; manual = { x: n.x, y: n.y, z: baseZ() * 0.8 }; }), btn('sub', 'やめて もどる', () => { close(); leave(); }));
+  if (x) m.append(btn('sub', 'スタンプ帳', stampView));
+  m.append(btn('sub', 'あそびかた', () => { close(); help(); }), btn('sub', '目的地を見る', () => { close(); lookAt(s.dest); }));
+  if (s.fest) m.append(btn('sub', '会場を見る', () => { close(); lookAt(s.fest.node); }));
+  m.append(btn('sub', '夢の国を見る', () => { close(); lookAt(M.byName['お城の広場']); }), btn('sub', 'やめて もどる', () => { close(); leave(); }));
   B.append(m); const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(btn('main', 'とじる', close)); B.append(r); $('menu').classList.add('on');
 }
-function help() { const B = $('helpBox'); head(B, 'あそびかた'); WORDS.howto.forEach(([h, p]) => B.append(el('h3', '', h), el('p', '', p))); B.append(el('h3', '', 'カードの一覧')); for (const c of E.CARDS) B.append(el('p', '', `・${c.name}：${c.desc}`)); const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('help').classList.remove('on'))); B.append(r); $('help').classList.add('on'); B.scrollTop = 0; }
+function help() { const B = $('helpBox'); head(B, 'あそびかた'); WORDS.howto.forEach(([h, p]) => B.append(el('h3', '', h), el('p', '', p))); B.append(el('h3', '', 'キャラの特技')); E.SKILL.forEach((k, i) => B.append(el('p', '', `・${CAST[i].name}「${k[0]}」：${k[1]}`))); B.append(el('h3', '', `カードの一覧（${E.CARDS.length}種類）`)); for (const c of E.CARDS) B.append(el('p', '', `・${c.name}：${c.desc}`)); const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('help').classList.remove('on'))); B.append(r); $('help').classList.add('on'); B.scrollTop = 0; }
 $('bMenu').addEventListener('click', () => { snd.tap(); menu(); });
-$('cDest').addEventListener('click', () => { snd.tap(); const n = M.nodes[V.dest]; manual = { x: n.x, y: n.y, z: baseZ() * 0.8 }; camMode = 'manual'; key = ''; });
+$('cDest').addEventListener('click', () => { snd.tap(); lookAt(V.dest); });
 $('zAll').addEventListener('click', () => { snd.tap(); camMode = camMode === 'all' ? 'follow' : 'all'; key = ''; });
 $('zMe').addEventListener('click', () => { snd.tap(); camMode = 'follow'; key = ''; });
 $('zSay').addEventListener('click', () => { snd.tap(); const B = $('menuBox'), m = el('div', 'menu'); head(B, 'ひとこと'); WORDS.stamps.forEach((t, i) => m.append(btn('sub', t, () => { $('menu').classList.remove('on'); if (link.local) stamp(['M', P.id, i]); else act(['M', P.id, i], false); }))); const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(btn('main', 'とじる', () => $('menu').classList.remove('on'))); B.append(m, r); $('menu').classList.add('on'); });
@@ -425,17 +593,17 @@ const pts = new Map(); let drag = null;
 cv.addEventListener('pointerdown', e => { if (screen !== 'game') return; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* なし */ } pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, z: cam.z, moved: false }; else if (pts.size === 2) { const [a, b] = [...pts.values()]; drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]), cx: cam.x, cy: cam.y, z: cam.z, moved: true }; } });
 cv.addEventListener('pointermove', e => {
   if (!pts.has(e.pointerId) || !drag) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
-  if (drag.pinch && pts.size === 2) { const [a, b] = [...pts.values()]; manual = { x: drag.cx, y: drag.cy, z: clamp(drag.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / drag.pinch, 0.2, 2.6) }; camMode = 'manual'; return; }
+  if (drag.pinch && pts.size === 2) { const [a, b] = [...pts.values()]; manual = { x: drag.cx, y: drag.cy, z: clamp(drag.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / drag.pinch, 0.12, 2.6) }; camMode = 'manual'; return; }
   if (drag.pinch) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.moved && Math.hypot(dx, dy) < 9) return; drag.moved = true; manual = { x: clamp(drag.cx - dx / drag.z, BOUND[0], BOUND[2]), y: clamp(drag.cy - dy / drag.z, BOUND[1], BOUND[3]), z: drag.z }; camMode = 'manual'; Object.assign(cam, manual); key = '';
 });
+cv.addEventListener('wheel', e => { if (screen !== 'game') return; e.preventDefault(); manual = { x: cam.x, y: cam.y, z: clamp(cam.z * Math.exp(-e.deltaY * 0.0015), 0.12, 2.6) }; camMode = 'manual'; key = ''; }, { passive: false });
 const up = e => {
   if (!pts.delete(e.pointerId)) return; const d = drag; if (pts.size) return; drag = null; if (!d || d.moved || e.type === 'pointercancel') return;
   if (skipStep()) return; const s = S(); if (!s) return;
-  const wx = (e.clientX - V.cx) / cam.z + cam.x, wy = (e.clientY - V.cy) / cam.z + cam.y; let best = null, bd = 34 / Math.min(1, cam.z);
-  for (const n of M.nodes) { const k = Math.hypot(n.x - wx, n.y - wy); if (k < bd) { bd = k; best = n; } }
-  if (!best) return;
-  if (V.opts && s.turn === me && V.opts.includes(best.id)) { pick = best.id; snd.tap(); key = ''; }
-  else if (best.type === 's') { snd.tap(); stationView(best.id); }
+  const wx = (e.clientX - V.cx) / cam.z + cam.x, wy = (e.clientY - V.cy) / cam.z + cam.y, bd = 34 / Math.min(1, cam.z), near = (list, r) => { let best = null, m = r; for (const n of list) { const k = Math.hypot(n.x - wx, n.y - wy); if (k < m) { m = k; best = n; } } return best; };
+  const opt = V.opts && s.turn === me ? near(V.opts.map(i => M.nodes[i]), bd * 1.3) : null;
+  if (opt) { pick = opt.id; snd.tap(); key = ''; return; }
+  const st = near(M.stations, bd); if (st) { snd.tap(); stationView(st.id); }
 };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 addEventListener('pointerdown', e => { if (e.target === document.body || e.target === $('game')) skipStep(); });
@@ -454,15 +622,18 @@ let lt = now(); function frame() {
   camera(dt);
   g.setTransform(D, 0, 0, D, 0, 0); f.setTransform(D, 0, 0, D, 0, 0); f.clearRect(0, 0, W, H);
   const playing = screen === 'game' && S();
-  DR.map(g, cam, W, H, playing ? S() : null, playing ? V : { cx: V.cx, cy: V.cy, tok: [], floats: [], dest: -1, opts: null, path: null }, t);
-  if (screen !== 'game') { g.fillStyle = 'rgba(9,12,44,.55)'; g.fillRect(0, 0, W, H); }
+  DR.map(g, cam, W, H, playing ? S() : null, playing ? V : { cx: V.cx, cy: V.cy, tok: [], floats: [], dest: -1, opts: null, path: null, mi: TITLE_MI, calm }, t);
+  if (screen !== 'game') { g.fillStyle = 'rgba(9,12,44,.5)'; g.fillRect(0, 0, W, H); }
   if (playing) drawDice(); HANABI.step(dt, f, W, H, t, HAI.who, DR.txt); sparks(dt); if (banArt) banArt(t);
   for (const a of avs) if (a.cv.isConnected) a.draw(t); else a.dead = true; avs = avs.filter(a => !a.dead);
 }
+const TITLE_MI = (new Date().getMonth() + 9) % 12;   // 題名の画面は、今の季節の景色
 let hashRoom = '';
 $('ver').textContent = 'ver.' + VER;
 size(); go('title'); requestAnimationFrame(frame);
 const redraw = () => { key = ''; lobbyKey = ''; }; if (document.fonts && document.fonts.load) document.fonts.load('800 20px "Kaisei Decol"', '福井').then(redraw).catch(() => {});
 { const m = location.hash.match(/[#&]r=(\d{4})/); if (m) { history.replaceState(null, '', location.pathname + location.search); hashRoom = m[1]; if (P.name && API) enter($('jGo'), m[1]); else $('msg').textContent = `なまえとキャラを決めて「部屋にはいる」を押してください（番号 ${m[1]}）`; } }
-if (DEV) window.__game = { kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); } };
+// 新しい版が出ていたら知らせる（古い画面のまま遊ぶと、みんなと進み方がずれるため）
+fetch('ver.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) { const b = $('newver'); b.style.display = ''; b.addEventListener('click', () => location.reload()); } }).catch(() => {});
+if (DEV) window.__game = { kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); }, drain: () => { let n = 0; while (cur || steps.length) { let c = cur; if (!c) { c = steps.shift(); c.t0 = now(); c.d = 0; if (c.start) c.start(); } cur = null; if (c.update) c.update(1); if (c.end) c.end(); n++; } syncV(); key = ''; return n; }, views: { shopView, handView, owned, stationView, stampView, settleView, fin, askView, menu, help } };
 })();

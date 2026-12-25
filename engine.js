@@ -1,6 +1,7 @@
 // てつたびナイト：遊びの進行。同じ「種」と同じ「出来事の列」からは、どのスマホでも必ず同じ旅になる。
 //   TETSU.start(seed, people, cfg) → 旅   TETSU.apply(S, [番, 席, 種類, 中身…]) → 通ったか   TETSU.auto(S) → コンピューターが今する出来事（なければ null）
-// 出来事の種類：c カードを使う  r さいころ  m 進むマス  b 物件を買う  B カードを買う  e 買い物おわり  n 決算を見た ／ a おまかせ  z もどる
+// 出来事の種類：c カードを使う  r さいころ  x 新幹線に乗る  f 飛行機に乗る  m 進むマス  b 物件を買う  u 増築する  B カードを買う  e 買い物おわり
+//               k えらぶ（ふしぎマス・ミニゲーム・カード）  g ミニゲームの点  n 決算を見た ／ a おまかせ  z もどる
 // お金はすべて「万円」の整数。画面の絵や音はここには書かない（S.out に、起きたことを順に入れる）
 (function (root) {
 'use strict';
@@ -9,70 +10,138 @@ const M = root.TMAP, { nodes, stations, props, dist } = M;
 // ---------- 乱数（種と回数から決まる） ----------
 function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 16; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); h ^= h >>> 16; return h >>> 0; }
 const rand = S => hash(S.seed + '/' + S.rc++) / 4294967296, ri = (S, a, b) => a + Math.floor(rand(S) * (b - a + 1)), pickR = (S, l) => l[Math.floor(rand(S) * l.length)];
+const pickW = (S, l) => { let sum = 0; for (const x of l) sum += x[0]; let r = rand(S) * sum; for (const x of l) { r -= x[0]; if (r < 0) return x; } return l[l.length - 1]; };
 const luck = (S, tag) => hash(S.seed + '/' + S.q + '/' + tag) / 4294967296;   // コンピューターの考えごと（旅の乱数は使わない）
 
-// ---------- カード ----------  [名前, 説明, 値段（万円・0は店に並ばない）, 出やすさ]
+// ---------- カード ----------  price＝値段（万円・0は店に並ばない）  w＝出やすさ  t＝めずらしさ（1〜3）
+// foe＝相手をえらぶ  num＝1〜6をえらぶ  hand＝自分のカードをえらぶ  keep＝持っているだけで効く
 const CARDS = [
-  { key: 'two', name: '二倍汽笛', desc: 'さいころを2こ振る', price: 2000, w: 16 },
-  { key: 'three', name: '三倍汽笛', desc: 'さいころを3こ振る', price: 6000, w: 7 },
-  { key: 'just', name: 'ぴったり切符', desc: '1〜6の好きな数だけ進む', price: 3000, w: 10, num: true },
-  { key: 'balloon', name: '追い風気球', desc: '目的地の近くの駅まで飛んでいく', price: 8000, w: 5 },
-  { key: 'turtle', name: 'のろのろ亀', desc: '相手ひとりの次のさいころが、1か2になる', price: 2500, w: 9, foe: true },
-  { key: 'hat', name: 'おすそわけ帽子', desc: 'みんなから、お金を少しずつもらう', price: 3000, w: 8 },
-  { key: 'half', name: '半額はんこ', desc: '次に買う物件1つが半額になる', price: 3000, w: 8 },
-  { key: 'charm', name: 'りんごのお守り', desc: '持っているだけで、赤マスや影の大王のいたずらを1回ふせぐ', price: 2500, w: 9, keep: true },
-  { key: 'leaf', name: 'おしつけ王冠', desc: 'ついてきた影の大王を、好きな相手におくる', price: 4000, w: 8, foe: true },
-  { key: 'bell', name: '入れかえの鈴', desc: '相手ひとりと、いる場所を入れかえる', price: 7000, w: 4, foe: true },
-  { key: 'mallet', name: '打ち出の小づち', desc: '振ると、お金が出てくる', price: 0, w: 8 },
+  { key: 'two', name: '二倍汽笛', desc: 'さいころを2こ振る', price: 2000, w: 14, t: 1 },
+  { key: 'three', name: '三倍汽笛', desc: 'さいころを3こ振る', price: 6000, w: 7, t: 2 },
+  { key: 'five', name: '特大汽笛', desc: 'さいころを5こ振る', price: 15000, w: 2, t: 3 },
+  { key: 'just', name: 'ぴったり切符', desc: '1〜6の好きな数だけ進む', price: 3000, w: 9, t: 1, num: true },
+  { key: 'balloon', name: '追い風気球', desc: '目的地の近くの駅まで飛んでいく', price: 8000, w: 4, t: 2 },
+  { key: 'home', name: 'ふるさと切符', desc: '福井駅まで、ひとっとび', price: 1500, w: 4, t: 1 },
+  { key: 'gate', name: 'どこでも改札', desc: '好きな駅へ、ひとっとび', price: 20000, w: 1.5, t: 3 },
+  { key: 'sky', name: '空の旅パス', desc: '好きな空港へ、ただで飛ぶ', price: 4000, w: 5, t: 1 },
+  { key: 'rocket', name: 'ロケット花火', desc: 'どこかの駅へ飛んでいく（行き先はおたのしみ）', price: 1000, w: 4, t: 1 },
+  { key: 'dream', name: '夢の国チケット', desc: '夢の国ゲートへ、魔法でひとっとび', price: 5000, w: 4, t: 2 },
+  { key: 'tour', name: 'ツアーパス', desc: 'ライブやパレードの会場へ、ひとっとび', price: 3000, w: 4, t: 1 },
+  { key: 'hour', name: '星の砂時計', desc: 'この番のあとに、もう1回 自分の番がくる', price: 9000, w: 3, t: 2 },
+  { key: 'turtle', name: 'のろのろ亀', desc: '相手ひとりの次のさいころが、1か2になる', price: 2500, w: 8, t: 1, foe: true },
+  { key: 'sleep', name: 'ねむりのオルゴール', desc: '相手ひとりを、1回休みにする', price: 5000, w: 4, t: 2, foe: true },
+  { key: 'bell', name: '入れかえの鈴', desc: '相手ひとりと、いる場所を入れかえる', price: 7000, w: 4, t: 2, foe: true },
+  { key: 'leaf', name: 'おしつけ王冠', desc: 'ついてきた影の大王を、好きな相手におくる', price: 4000, w: 7, t: 1, foe: true },
+  { key: 'lost', name: 'まいごのコンパス', desc: '相手ひとりを、どこかの駅へ飛ばす', price: 4500, w: 4, t: 2, foe: true },
+  { key: 'cat', name: 'どろぼう猫', desc: '相手ひとりから、カードを1枚もらう', price: 4000, w: 5, t: 1, foe: true },
+  { key: 'magnet', name: 'おさいふ磁石', desc: '相手ひとりから、持っているお金の1割をもらう', price: 5000, w: 4, t: 2, foe: true },
+  { key: 'whistle', name: '全員集合の笛', desc: 'みんなを、自分のいるマスへ呼びよせる', price: 6000, w: 3, t: 2 },
+  { key: 'mallet', name: '打ち出の小づち', desc: '振ると、お金が出てくる', price: 0, w: 7, t: 1 },
+  { key: 'hat', name: 'おすそわけ帽子', desc: 'みんなから、お金を少しずつもらう', price: 3000, w: 7, t: 1 },
+  { key: 'lot', name: '宝くじ', desc: '当たるとうれしい。大当たりは100倍！', price: 1000, w: 7, t: 1 },
+  { key: 'bonus', name: '臨時ボーナス', desc: '自分の物件の、半年分の収益がすぐ入る', price: 6000, w: 4, t: 2 },
+  { key: 'wipe', name: '帳消しスタンプ', desc: '持っているだけで、お金がたりなくなった時に1回、借金を帳消しにする', price: 4000, w: 4, t: 1, keep: true },
+  { key: 'half', name: '半額はんこ', desc: '次に買う物件1つが半額になる', price: 3000, w: 7, t: 1 },
+  { key: 'free', name: 'ただ券', desc: '次に買う物件1つが無料になる（10億円まで）', price: 12000, w: 2, t: 3 },
+  { key: 'reform', name: 'リフォーム券', desc: '次の増築1回が無料になる', price: 4000, w: 5, t: 1 },
+  { key: 'full', name: '満員御礼の札', desc: '次の決算の収益が1.5倍になる', price: 8000, w: 3, t: 2 },
+  { key: 'take', name: 'のっとり契約書', desc: '相手の物件1つを、その値段で買い取る', price: 10000, w: 2, t: 3 },
+  { key: 'charm', name: 'りんごのお守り', desc: '持っているだけで、赤マスや影の大王のいたずらを1回ふせぐ', price: 2500, w: 8, t: 1, keep: true },
+  { key: 'lantern', name: '影よけランタン', desc: '5回の番のあいだ、影の大王がよってこない', price: 3500, w: 5, t: 1 },
+  { key: 'copy', name: 'ものまね鏡', desc: '持っているカード1枚を、もう1枚ふやす', price: 5000, w: 3, t: 2, hand: true },
+  { key: 'bag', name: '福袋', desc: 'カードが2枚出てくる', price: 3500, w: 5, t: 1 },
+  { key: 'roulette', name: '目的地ルーレット', desc: '目的地を、別の駅に変える', price: 3000, w: 4, t: 1 },
+  { key: 'ring', name: 'りんごの鈴', desc: '青りんごの精を呼んで、3回おくりものをもらう', price: 5000, w: 3, t: 2 },
 ];
 const CI = {}; CARDS.forEach((c, i) => { CI[c.key] = i; });
-const HAND = 6, MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3], FUKUI = stations.filter(s => s.fukui).map(s => s.id), START = M.byName['福井'];
+// キャラごとの特技  0もとーきぃ 1りょーちゃん 2みにぃ 3ひろぱ 4みっきぃ 5どなるどぅ 6べいまっくすー
+const SKILL = [
+  ['ヒットメーカー', '青りんご音楽の物件の収益が1.5倍'], ['にこにこスマイル', '青マスでもらえるお金が2倍'], ['お買いもの上手', 'カード売り場が半額'], ['ギターリフ', '毎年4月に二倍汽笛がとどく。カードを10枚まで持てる'],
+  ['魔法のひとふり', '目的地の賞金が1.15倍'], ['まけずぎらい', '赤マスの出費が4分の1'], ['ケアロボット', '影の大王のいたずらの出費が半分。病院の収益が1.5倍'],
+];
+const HAND = 8, MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3], FUKUI = stations.filter(s => s.fukui).map(s => s.id), START = M.byName['福井'], GATE = M.byName['夢の国ゲート'], CASTLE = M.byName['お城の広場'];
+const STAMP_AT = [5, 10, 15, 20, 30, 40, 50, 65, 80, 100, 120, stations.length], BAND = [0, 1, 3], DREAMERS = [2, 4, 5, 6], WHO = M.WHO;
 const BLUE = { 4: 1, 5: 1, 6: 0.8, 7: 1.3, 8: 1.5, 9: 1, 10: 1.2, 11: 1.1, 12: 1.3, 1: 1.4, 2: 0.8, 3: 1 }, RED = { 4: 1, 5: 0.9, 6: 1.1, 7: 0.9, 8: 0.9, 9: 1.2, 10: 0.8, 11: 1, 12: 1.2, 1: 1.2, 2: 1.4, 3: 1 };
-const yf = S => 1 + (S.year - 1) * 0.5, month = S => MONTHS[S.mi], round = v => Math.round(v / 10) * 10;
+const yf = S => 1 + (S.year - 1) * 0.5, month = S => MONTHS[S.mi], round = v => Math.round(v / 10) * 10, handMax = p => p.char === 3 ? 10 : HAND;
 const fmt = v => { const a = Math.abs(Math.round(v)), oku = Math.floor(a / 10000), man = a % 10000; return (v < 0 ? '−' : '') + (oku ? oku.toLocaleString('en-US') + '億' : '') + (man || !oku ? man + '万' : '') + '円'; };
+const sprint = S => S.year === S.cfg.years && S.mi >= 9;   // 最後の年の1〜3月は、賞金が2倍
 
 // ---------- 旅の始まり ----------  people = [{id, name, char}]（1〜4人）。足りない席は、だれも選んでいないキャラのコンピューター
 function start(seed, people, cfg) {
-  const S = { seed: String(seed), rc: 0, cfg: { years: cfg.years, level: cfg.level }, year: 1, mi: 0, turn: 0, q: 1, phase: 'turn', out: [], log: [], dest: -1, tanuki: -1, tanAge: 0, owner: new Array(props.length).fill(-1), opts: null, dice: null, arrivals: new Array(63).fill(0) };
+  const S = { seed: String(seed), rc: 0, cfg: { years: cfg.years, level: cfg.level }, year: 1, mi: 0, turn: 0, q: 1, phase: 'turn', out: [], log: [], dest: -1, bonus: 0, tanuki: -1, tanAge: 0, fairy: -1, fairyLeft: 0, owner: new Array(props.length).fill(-1), lv: new Array(props.length).fill(0), opts: null, dice: null, fly: null, ask: null, eco: 0, ecoLeft: 0, fest: null, traps: {}, hist: [], arrivals: new Array(stations.length).fill(0) };
   const used = new Set(people.map(p => p.char)), free = [0, 1, 2, 3, 4, 5, 6].filter(c => !used.has(c));
   for (let i = free.length - 1; i > 0; i--) { const j = ri(S, 0, i); [free[i], free[j]] = [free[j], free[i]]; }
   S.seats = people.slice(0, 4).map(p => ({ id: p.id, name: p.name, char: p.char, cpu: false, away: false }));
   while (S.seats.length < 4) S.seats.push({ id: '', name: '', char: free.shift(), cpu: true, away: false });
   for (let i = 3; i > 0; i--) { const j = ri(S, 0, i); [S.seats[i], S.seats[j]] = [S.seats[j], S.seats[i]]; }   // 回る順もくじ引き
-  for (const p of S.seats) Object.assign(p, { at: START, money: 5000, cards: [], half: false, slow: false, used: false, ok: false, stat: { dest: 0, blue: 0, red: 0, prank: 0 } });
-  for (const p of S.seats) p.cards.push(CI.two);
-  S.dest = nextDest(S, START);
-  S.out.push({ e: 'begin' }, { e: 'dest', node: S.dest }, { e: 'month', m: 4, year: 1 });
+  for (const p of S.seats) { Object.assign(p, { at: START, money: 8000, cards: [CI.two], half: false, free: false, reform: false, boost: false, slow: false, rest: 0, shield: 0, again: false, used: false, ok: false, stamps: new Array(stations.length).fill(0), nst: 1, stat: { dest: 0, yd: 0, blue: 0, red: 0, prank: 0, used: 0, game: 0, up: 0 } }); p.stamps[START] = 1; }
+  S.dest = nextDest(S, START); S.hist.push([0, 1, 2, 3].map(i => assets(S, i)));
+  S.out.push({ e: 'begin' }, { e: 'dest', node: S.dest }, { e: 'month', m: 4, year: 1 }); yearGift(S);
   return S;
 }
-const bonusOf = (S, d) => round((2000 + 250 * Math.min(d, 22)) * yf(S));
+const bonusOf = (S, d) => round((2000 + 250 * Math.min(d, 30)) * yf(S) * (sprint(S) ? 2 : 1));
 function nextDest(S, from) {
   const d0 = dist(from), far = S.seats.map(p => dist(p.at));
-  let list = stations.filter(s => d0[s.id] >= 7 && d0[s.id] <= 18 && far.every(d => d[s.id] >= 5));
+  let list = stations.filter(s => d0[s.id] >= 7 && d0[s.id] <= 20 && far.every(d => d[s.id] >= 4));
   if (!list.length) list = stations.filter(s => d0[s.id] >= 5 && far.every(d => d[s.id] >= 1));
-  const bag = []; for (const s of list) { const w = s.fukui ? 2 : 1; for (let i = 0; i < w; i++) bag.push(s.id); }
+  if (!list.length) list = stations.filter(s => d0[s.id] >= 3);
+  const bag = []; for (const s of list) { const w = s.fukui || s.dream ? 2 : 1; for (let i = 0; i < w; i++) bag.push(s.id); }
   const id = pickR(S, bag); S.bonus = bonusOf(S, d0[id]); return id;
 }
+function yearGift(S) { S.seats.forEach((p, i) => { if (p.char === 3) { S.out.push({ e: 'note', s: i, title: 'ひろぱのギターリフ', text: '新しい年のはじまりに、二倍汽笛がとどきました。', who: 3, tone: 'good' }); gain(S, i, CI.two); } }); }
 
 // ---------- お金と物件 ----------
-const worth = (S, i) => props.reduce((a, p) => S.owner[p.id] === i ? a + p.price : a, 0), assets = (S, i) => S.seats[i].money + worth(S, i);
+const lvMul = l => 1 + l * 0.5, value = (S, id) => Math.floor(props[id].price * lvMul(S.lv[id]));
+const worth = (S, i) => props.reduce((a, p) => S.owner[p.id] === i ? a + value(S, p.id) : a, 0), assets = (S, i) => S.seats[i].money + worth(S, i);
 const mono = (S, st) => { const l = stations[st].props, o = S.owner[l[0]]; return o >= 0 && l.every(p => S.owner[p] === o) ? o : -1; };
-const income = (S, i) => props.reduce((a, p) => S.owner[p.id] === i ? a + Math.floor(p.price * p.rate / 100) * (mono(S, p.st) === i ? 2 : 1) : a, 0);
+// 物件1つの年の収益：増築で1.5倍・2倍、独占で2倍、自分のキャラの名前がついた物件は2倍、特技でさらに1.5倍
+function yieldOf(S, i, p) { let v = p.price * p.rate / 100 * lvMul(S.lv[p.id]); if (mono(S, p.st) === i) v *= 2; const c = S.seats[i].char; if (p.who === c) v *= 2; if ((c === 0 && p.cat === 'm') || (c === 6 && p.cat === 'h')) v *= 1.5; return Math.floor(v); }
+const income = (S, i) => props.reduce((a, p) => S.owner[p.id] === i ? a + yieldOf(S, i, p) : a, 0);
 const rank = S => [0, 1, 2, 3].sort((a, b) => assets(S, b) - assets(S, a) || S.seats[b].money - S.seats[a].money || a - b);
+const count = (S, i, cat) => props.reduce((a, p) => a + (S.owner[p.id] === i && (!cat || p.cat === cat) ? 1 : 0), 0);
+function price(S, i, id) { const p = S.seats[i], b = props[id].price; if (p.free && b <= 100000) return 0; return Math.floor(b * (S.eco < 0 ? 0.8 : 1) * (p.half ? 0.5 : 1)); }
+const upCost = (S, i, id) => S.seats[i].reform ? 0 : Math.floor(props[id].price * 0.5 * (S.eco < 0 ? 0.8 : 1));
+const cardPrice = (S, i, c) => Math.floor(CARDS[c].price * (S.seats[i].char === 2 ? 0.5 : 1));
+const fare = (S, k) => round((k === 'air' ? 1500 : 500) * yf(S));
+// カード売り場にならぶカード（駅と年ごとに決まる。大きな町は品ぞろえが多い）
+function shopCards(S, at) {
+  const st = nodes[at]; if (!st || !st.shop) return [];
+  return CARDS.map((c, i) => i).filter(i => CARDS[i].price > 0).map(i => [hash(st.name + '/' + S.year + '/' + CARDS[i].key) / 4294967296 / (CARDS[i].w + 2), i]).sort((a, b) => a[0] - b[0]).slice(0, st.props.length >= 12 ? 10 : 7).map(x => x[1]).sort((a, b) => CARDS[a].price - CARDS[b].price || a - b);
+}
 // お金がたりなくなったら、安い物件から半分の値段で手放す
 function settleDebt(S, i) {
   const p = S.seats[i]; if (p.money >= 0) return;
-  const mine = props.filter(x => S.owner[x.id] === i).sort((a, b) => a.price - b.price || a.id - b.id), sold = [];
-  for (const x of mine) { if (p.money >= 0) break; S.owner[x.id] = -1; p.money += Math.floor(x.price / 2); sold.push(x.id); }
-  if (sold.length) S.out.push({ e: 'forced', s: i, ids: sold });
+  const k = p.cards.indexOf(CI.wipe); if (k >= 0) { const v = -p.money; p.cards.splice(k, 1); p.money = 0; S.out.push({ e: 'wiped', s: i, v }, { e: 'money', s: i, v, why: 'wipe' }); return; }   // 帳消しスタンプが身代わりになる
+  const mine = props.filter(x => S.owner[x.id] === i).sort((a, b) => value(S, a.id) - value(S, b.id) || a.id - b.id), sold = []; let got = 0;
+  for (const x of mine) { if (p.money >= 0) break; const v = Math.floor(value(S, x.id) / 2); S.owner[x.id] = -1; S.lv[x.id] = 0; p.money += v; got += v; sold.push(x.id); }
+  if (sold.length) S.out.push({ e: 'forced', s: i, ids: sold, v: got });
 }
 function pay(S, i, v, why) { S.seats[i].money += v; S.out.push({ e: 'money', s: i, v, why }); settleDebt(S, i); }
 function guard(S, i) { const c = S.seats[i].cards, k = c.indexOf(CI.charm); if (k < 0) return false; c.splice(k, 1); S.out.push({ e: 'guard', s: i }); return true; }
 function gain(S, i, card) {
-  const c = S.seats[i].cards; if (c.length >= HAND) { S.out.push({ e: 'full', s: i, card }); pay(S, i, round(1000 * yf(S)), 'full'); return; }
-  c.push(card); S.out.push({ e: 'card', s: i, card });
+  const p = S.seats[i]; if (p.cards.length >= handMax(p)) { S.out.push({ e: 'full', s: i, card }); pay(S, i, round(1000 * yf(S)), 'full'); return; }
+  p.cards.push(card); S.out.push({ e: 'card', s: i, card });
 }
-function drawCard(S) { const sum = CARDS.reduce((a, c) => a + c.w, 0); let r = rand(S) * sum; for (let i = 0; i < CARDS.length; i++) { r -= CARDS[i].w; if (r < 0) return i; } return 0; }
+function drawCard(S) { return CARDS.indexOf(pickW(S, CARDS.map(c => [c.w, c]))[1]); }
+const note = (S, i, title, text, o) => S.out.push(Object.assign({ e: 'note', s: i, title, text }, o));
+function lvUp(S, i) {                                // 持っている物件のどれか1つが、1だん大きくなる
+  const l = props.filter(x => S.owner[x.id] === i && S.lv[x.id] < 2); if (!l.length) return -1; const x = pickR(S, l); S.lv[x.id]++; S.out.push({ e: 'lv', s: i, id: x.id, lv: S.lv[x.id] }); return x.id;
+}
+function stamp(S, i, st) {                           // 駅のスタンプ。集まるとごほうび
+  const p = S.seats[i]; if (p.stamps[st]) return; p.stamps[st] = 1; p.nst++; S.out.push({ e: 'stamp', s: i, st, n: p.nst });
+  if (STAMP_AT.includes(p.nst)) { const v = round(p.nst * 300 * yf(S)); S.out.push({ e: 'rally', s: i, n: p.nst, v }); pay(S, i, v, 'rally'); gain(S, i, drawCard(S)); }
+  const area = stations[st].area, l = M.areas[area]; if (l.every(x => p.stamps[x])) { const v = round(l.length * 1500 * yf(S)); S.out.push({ e: 'region', s: i, area, v }); pay(S, i, v, 'rally'); }
+}
+// 影の大王がつく。ランタンと青りんごの精は、1回ふせぐ
+function setKing(S, to, from) {
+  const q = S.seats[to];
+  if (q.shield > 0) { S.out.push({ e: 'block', s: to, k: 'lantern' }); return false; }
+  if (S.fairy === to) { S.fairy = -1; S.fairyLeft = 0; S.out.push({ e: 'block', s: to, k: 'fairy' }); return false; }
+  S.tanuki = to; S.tanAge = 0; S.out.push({ e: 'tanuki', s: to, from }); return true;
+}
+function kingHome(S) { if (S.tanuki < 0) return; const s = S.tanuki; S.tanuki = -1; S.tanAge = 0; S.out.push({ e: 'kingHome', s }); }
+function giveFairy(S, i) { if (S.tanuki === i) kingHome(S); S.fairy = i; S.fairyLeft = 3; S.out.push({ e: 'fairy', s: i }); }
+function hop(S, i, to) { S.seats[i].at = to; S.out.push({ e: 'fly', s: i, to }); }   // 飛んで動く（着いた時のことは起きない）
 
 // ---------- 進めるマス ----------
 // ちょうど n 歩（来た道をすぐには戻らない。行き止まりは戻れる）。目的地は、手前で足りれば止まれる
@@ -97,111 +166,346 @@ function options(S, from, n) {
 }
 
 // ---------- 番の流れ ----------
-function throwDice(S, k) {
-  const p = S.seats[S.turn], d = []; for (let i = 0; i < k; i++) d.push(p.slow ? ri(S, 1, 2) : ri(S, 1, 6));
-  p.slow = false; return d;
-}
-function goMove(S, dice) { S.dice = dice; const n = dice.reduce((a, b) => a + b, 0); S.opts = options(S, S.seats[S.turn].at, n); S.phase = 'move'; S.out.push({ e: 'roll', s: S.turn, dice }); }
+function throwDice(S, k) { const p = S.seats[S.turn], d = []; for (let i = 0; i < k; i++) d.push(p.slow ? ri(S, 1, 2) : ri(S, 1, 6)); p.slow = false; return d; }
+function goMove(S, dice) { S.dice = dice; const n = dice.reduce((a, b) => a + b, 0); S.opts = options(S, S.seats[S.turn].at, n); S.fly = null; S.phase = 'move'; S.out.push({ e: 'roll', s: S.turn, dice }); }
+function goFly(S, list, k) { const p = S.seats[S.turn]; S.dice = []; S.opts = list.filter(a => a !== p.at).map(to => ({ to, path: [p.at, to] })); S.fly = k; S.phase = 'move'; S.out.push({ e: 'board', s: S.turn, k }); }
 function useCard(S, idx, x) {
   const i = S.turn, p = S.seats[i], id = p.cards[idx], c = CARDS[id]; if (!c || p.used || c.keep) return false;
-  const foe = c.foe ? S.seats[x] : null; if (c.foe && (!foe || x === i)) return false; if (c.num && !(x >= 1 && x <= 6 && Number.isInteger(x))) return false;
+  const foe = c.foe ? S.seats[x] : null, others = [0, 1, 2, 3].filter(k => k !== i), d = dist(S.dest);
+  if (c.foe && (!foe || x === i)) return false; if (c.num && !(x >= 1 && x <= 6 && Number.isInteger(x))) return false;
+  if (c.hand && (x === idx || CARDS[p.cards[x]] == null)) return false;
   if (c.key === 'leaf' && S.tanuki !== i) return false;
-  p.cards.splice(idx, 1); p.used = true; S.out.push({ e: 'use', s: i, card: id, to: c.foe ? x : -1 });
-  if (c.key === 'two') goMove(S, throwDice(S, 2));
-  else if (c.key === 'three') goMove(S, throwDice(S, 3));
-  else if (c.key === 'just') { p.slow = false; goMove(S, [x]); }
-  else if (c.key === 'balloon') { const d = dist(S.dest), l = stations.filter(s => d[s.id] >= 2 && d[s.id] <= 5); const to = pickR(S, l.length ? l : stations.filter(s => s.id !== S.dest)).id; p.at = to; S.out.push({ e: 'fly', s: i, to }); S.dice = []; arrive(S, to, [to]); }
-  else if (c.key === 'turtle') foe.slow = true;
-  else if (c.key === 'hat') { const v = round(800 * yf(S)); S.seats.forEach((q, k) => { if (k !== i) { pay(S, k, -v, 'give'); pay(S, i, v, 'hat'); } }); }
-  else if (c.key === 'half') p.half = true;
-  else if (c.key === 'leaf') { S.tanuki = x; S.tanAge = 0; S.out.push({ e: 'tanuki', s: x, from: i }); }
-  else if (c.key === 'bell') { const a = p.at; p.at = foe.at; foe.at = a; S.out.push({ e: 'swap', s: i, to: x }); }
-  else if (c.key === 'mallet') { const v = round(pickR(S, [500, 1000, 1500, 2000, 3000, 8000]) * yf(S)); pay(S, i, v, 'mallet'); }
+  let list = null; if (c.key === 'take') { list = props.filter(q => S.owner[q.id] >= 0 && S.owner[q.id] !== i && value(S, q.id) <= p.money).sort((a, b) => yieldOf(S, S.owner[b.id], b) - yieldOf(S, S.owner[a.id], a) || a.id - b.id).slice(0, 8).map(q => q.id); if (!list.length) return false; }
+  const copied = c.hand ? p.cards[x] : -1;
+  p.cards.splice(idx, 1); p.used = true; p.stat.used++; S.out.push({ e: 'use', s: i, card: id, to: c.foe ? x : -1 });
+  const fly = to => { hop(S, i, to); S.dice = []; arrive(S, to, [to]); };
+  switch (c.key) {
+    case 'two': goMove(S, throwDice(S, 2)); break;
+    case 'three': goMove(S, throwDice(S, 3)); break;
+    case 'five': goMove(S, throwDice(S, 5)); break;
+    case 'just': p.slow = false; goMove(S, [x]); break;
+    case 'balloon': { const l = stations.filter(s => d[s.id] >= 2 && d[s.id] <= 5 && s.id !== p.at); fly(pickR(S, l.length ? l : stations.filter(s => s.id !== S.dest && s.id !== p.at)).id); break; }
+    case 'home': fly(START); break;
+    case 'dream': fly(GATE); break;
+    case 'rocket': fly(pickR(S, stations.filter(s => s.id !== p.at)).id); break;
+    case 'tour': { const l = stations.filter(s => s.id !== p.at && s.props.some(q => props[q].cat === 'm' && props[q].price >= 30000)); fly(S.fest && S.fest.node !== p.at ? S.fest.node : pickR(S, l).id); break; }
+    case 'gate': goFly(S, stations.map(s => s.id), 'gate'); break;
+    case 'sky': goFly(S, M.airports, 'sky'); break;
+    case 'hour': p.again = true; break;
+    case 'turtle': foe.slow = true; break;
+    case 'sleep': foe.rest = Math.min(2, foe.rest + 1); break;
+    case 'bell': { const a = p.at; p.at = foe.at; foe.at = a; S.out.push({ e: 'swap', s: i, to: x }); break; }
+    case 'leaf': setKing(S, x, i); break;
+    case 'lost': { const l = stations.filter(s => s.id !== S.dest && s.id !== foe.at && d[s.id] >= 6); hop(S, x, pickR(S, l).id); break; }
+    case 'cat': { if (!foe.cards.length) { note(S, i, 'どろぼう猫は、しょんぼり', '相手はカードを持っていませんでした。', { tone: 'bad' }); break; } const k = ri(S, 0, foe.cards.length - 1), card = foe.cards.splice(k, 1)[0]; S.out.push({ e: 'steal', s: i, to: x, card }); gain(S, i, card); break; }
+    case 'magnet': { const v = Math.min(round(Math.max(0, foe.money) * 0.1), round(20000 * yf(S))); if (v > 0) { pay(S, x, -v, 'give'); pay(S, i, v, 'hat'); } else note(S, i, '磁石は、しーん', '相手のお財布は、からっぽでした。', { tone: 'bad' }); break; }
+    case 'whistle': for (const k of others) if (S.seats[k].at !== p.at) hop(S, k, p.at); break;
+    case 'mallet': pay(S, i, round(pickR(S, [500, 1000, 1500, 2000, 3000, 8000]) * yf(S)), 'mallet'); break;
+    case 'hat': { const v = round(800 * yf(S)); for (const k of others) { pay(S, k, -v, 'give'); pay(S, i, v, 'hat'); } break; }
+    case 'lot': { const r = rand(S), k = r < 0.01 ? 3 : r < 0.08 ? 2 : r < 0.35 ? 1 : 0; S.out.push({ e: 'lot', s: i, k }); pay(S, i, round([100, 2000, 10000, 100000][k] * yf(S)), 'lot'); break; }
+    case 'bonus': pay(S, i, Math.max(round(500 * yf(S)), Math.floor(income(S, i) / 2)), 'mallet'); break;
+    case 'half': p.half = true; break;
+    case 'free': p.free = true; break;
+    case 'reform': p.reform = true; break;
+    case 'full': p.boost = true; break;
+    case 'take': S.ask = { kind: 'take', s: i, ids: list }; S.phase = 'pick'; S.out.push({ e: 'ask', s: i, kind: 'take' }); break;
+    case 'lantern': p.shield = 5; if (S.tanuki === i) { const l = others.filter(k => !S.seats[k].shield && S.fairy !== k); if (l.length) setKing(S, pickR(S, l), i); else kingHome(S); } break;
+    case 'copy': gain(S, i, copied); break;
+    case 'bag': gain(S, i, drawCard(S)); gain(S, i, drawCard(S)); break;
+    case 'roulette': S.dest = nextDest(S, p.at); S.out.push({ e: 'dest', node: S.dest, why: 'roulette' }); break;
+    case 'ring': giveFairy(S, i); break;
+  }
   return true;
+}
+// 目的地に着いた
+function reach(S, i, at) {
+  const p = S.seats[i]; let v = S.bonus; if (p.char === 4) v = round(v * 1.15); if (S.eco > 0) v = round(v * 1.2);
+  p.stat.dest++; p.stat.yd++; S.arrivals[at]++; S.out.push({ e: 'arrive', s: i, node: at, v }); pay(S, i, v, 'dest');
+  const d = dist(at), order = [0, 1, 2, 3].filter(k => k !== i).map(k => [d[S.seats[k].at] * 1000 + (1 - rand(S)) * 100, k]).sort((a, b) => b[0] - a[0]);
+  S.tanuki = -1; for (const [, k] of order) if (setKing(S, k, -1)) break;   // いちばん遠い人から順に、つける相手をさがす
+  giveFairy(S, i); S.dest = nextDest(S, at); S.out.push({ e: 'dest', node: S.dest });
 }
 // 着いた時に起きること
 function arrive(S, at, path) {
   const i = S.turn, p = S.seats[i], n = nodes[at];
-  if (S.tanuki === i) {                              // 通りがかった相手に、タヌキが乗りうつる
+  if (S.tanuki === i) {                              // 通りがかった相手に、影の大王が乗りうつる
     let to = -1; for (const x of path.slice(1)) S.seats.forEach((q, k) => { if (k !== i && q.at === x) to = k; });
-    if (to >= 0) { S.tanuki = to; S.tanAge = 0; S.out.push({ e: 'tanuki', s: to, from: i }); }
+    if (to >= 0) setKing(S, to, i);
   }
-  if (at === S.dest) {
-    const v = S.bonus; p.stat.dest++; S.arrivals[at]++; S.out.push({ e: 'arrive', s: i, node: at, v }); pay(S, i, v, 'dest');
-    const d = dist(at); let worst = -1, far = -1; S.seats.forEach((q, k) => { if (k === i) return; const x = d[q.at] * 1000 + (1 - rand(S)) * 100; if (x > far) { far = x; worst = k; } });
-    if (worst >= 0) { S.tanuki = worst; S.tanAge = 0; S.out.push({ e: 'tanuki', s: worst, from: -1 }); }
-    S.dest = nextDest(S, at); S.out.push({ e: 'dest', node: S.dest });
-  }
+  if (n.type === 's') stamp(S, i, at);
+  if (at === S.dest) reach(S, i, at);
+  if (S.fest && S.fest.node === at && !S.fest.got[i]) { S.fest.got[i] = 1; const v = round(3000 * yf(S)); S.out.push({ e: 'festJoin', s: i, kind: S.fest.kind, node: at, v }); pay(S, i, v, 'gift'); gain(S, i, drawCard(S)); }
   if (n.type === 's') { S.phase = 'shop'; S.out.push({ e: 'shop', s: i, node: at }); return; }
-  if (n.type === 'b') { const v = round(ri(S, 3, 12) * 100 * BLUE[month(S)] * yf(S)); p.stat.blue++; S.out.push({ e: 'blue', s: i }); pay(S, i, v, 'blue'); }
-  else if (n.type === 'r') { if (!guard(S, i)) { const v = round(ri(S, 2, 8) * 100 * RED[month(S)] * yf(S)); p.stat.red++; S.out.push({ e: 'red', s: i }); pay(S, i, -v, 'red'); } }
+  if (S.traps[at]) {                                 // 影マス：1回ふむと消える
+    delete S.traps[at]; S.out.push({ e: 'trapHit', s: i, node: at }); if (!guard(S, i)) pay(S, i, -round(ri(S, 6, 16) * 100 * yf(S) * (p.char === 6 ? 0.5 : 1)), 'prank');
+  } else if (n.type === 'b') { const v = round(ri(S, 3, 12) * 100 * BLUE[month(S)] * yf(S) * (S.eco > 0 ? 1.5 : 1) * (p.char === 1 ? 2 : 1)); p.stat.blue++; S.out.push({ e: 'blue', s: i }); pay(S, i, v, 'blue'); }
+  else if (n.type === 'r') { if (!guard(S, i)) { const v = round(ri(S, 2, 8) * 100 * RED[month(S)] * yf(S) * (S.eco < 0 ? 1.5 : 1) * (p.char === 5 ? 0.25 : 1)); p.stat.red++; S.out.push({ e: 'red', s: i }); pay(S, i, -v, 'red'); } }
   else if (n.type === 'c') gain(S, i, drawCard(S));
+  else if (n.type === 'q') { if (mystery(S, i, n)) return; }
+  else if (n.type === 'g') { minigame(S, i); return; }
   endTurn(S);
 }
-// タヌキのいたずら（ついている人の番の終わり）
-function prank(S) {
+
+// ---------- ふしぎマス ----------  起きたら true を返すと、えらぶ場面で止まる
+const amt = (S, a, b) => round(ri(S, a, b) * 100 * yf(S)), npc = (S, i, l) => pickR(S, l.filter(c => c !== S.seats[i].char));
+function ask(S, i, kind, o) { S.ask = Object.assign({ kind, s: i }, o); S.phase = 'pick'; S.out.push({ e: 'ask', s: i, kind }); return true; }
+const TOWN = [
+  [8, (S, i) => { note(S, i, '落とし物をとどけた', '持ち主から、お礼をもらいました。', { tone: 'good' }); pay(S, i, amt(S, 5, 15), 'gift'); }],
+  [7, (S, i) => { const w = npc(S, i, BAND); note(S, i, `${WHO[w]}の路上ライブ`, 'いっしょに歌って、おひねりをもらいました。', { who: w, tone: 'good', mv: 'sing' }); pay(S, i, amt(S, 8, 20) + round(count(S, i, 'm') * 300 * yf(S)), 'gift'); }],
+  [6, (S, i) => { note(S, i, '駅弁を食べすぎた', '名物をぜんぶ食べくらべ。おなかもお財布も、いっぱい…', { tone: 'bad' }); pay(S, i, -amt(S, 3, 8), 'red'); }],
+  [7, (S, i) => { note(S, i, '商店街の福引き', 'カランカラン！ カードが当たりました。', { tone: 'good' }); gain(S, i, drawCard(S)); }],
+  [5, (S, i, p) => { const d = dist(p.at), l = stations.filter(s => d[s.id] >= 3 && d[s.id] <= 8 && s.id !== S.dest); if (!l.length) return; const to = pickR(S, l).id; note(S, i, 'まよい道', `気がついたら、${nodes[to].name}駅にいました。`, { tone: 'odd' }); hop(S, i, to); stamp(S, i, to); }],
+  [4, (S, i, p) => { note(S, i, 'いい湯だな', '温泉でのんびり。次の番は1回休みですが、「りんごのお守り」をもらいました。', { tone: 'odd' }); p.rest = 1; gain(S, i, CI.charm); }],
+  [5, (S, i) => { note(S, i, '親切な駅長さん', '「これを使いなさい」と、二倍汽笛をくれました。', { tone: 'good' }); gain(S, i, CI.two); }],
+  [6, (S, i) => ask(S, i, 'box')],
+  [3, (S, i) => { const w = S.seats[i].char === 4 ? 2 : 4, d = dist(S.dest), l = stations.filter(s => d[s.id] >= 2 && d[s.id] <= 5); if (!l.length) return; const to = pickR(S, l).id; note(S, i, `${WHO[w]}の魔法`, `ひとふりで、目的地のそばの${nodes[to].name}駅へ。`, { who: w, tone: 'good', mv: 'point' }); hop(S, i, to); stamp(S, i, to); }],
+  [4, (S, i, p) => { const w = p.char === 2 ? 4 : 2; note(S, i, `${WHO[w]}のバザー`, 'おまけに、次の物件が半額になる「はんこ」を押してくれました。', { who: w, tone: 'good', mv: 'wave' }); p.half = true; }],
+  [4, (S, i, p) => { const w = p.char === 5 ? 6 : 5; if (rand(S) < 0.5) { note(S, i, `${WHO[w]}と はちあわせ`, 'ぶつかってアイスを落としちゃった。おわびのアイス代をはらいました。', { who: w, tone: 'bad', mv: 'cry' }); pay(S, i, -amt(S, 2, 6), 'red'); } else { note(S, i, `${WHO[w]}と いっしょにおやつ`, 'ごちそうになったうえに、おこづかいまでもらいました。', { who: w, tone: 'good', mv: 'cheer' }); pay(S, i, amt(S, 5, 12), 'gift'); } }],
+  [4, (S, i, p) => { const w = p.char === 6 ? 4 : 6; if (S.tanuki === i) { note(S, i, `${WHO[w]}の健康チェック`, '「影の大王を、けんしゅつしました」やさしく追いはらってくれました。', { who: w, tone: 'good' }); kingHome(S); } else { note(S, i, `${WHO[w]}の健康チェック`, '「とても元気です」ごほうびに、おこづかいをくれました。', { who: w, tone: 'good' }); pay(S, i, amt(S, 6, 14), 'gift'); } }],
+  [4, (S, i) => { const w = npc(S, i, [1, 0]); note(S, i, `${WHO[w]}の鍵盤ライブ`, '笑顔がうつって、町じゅうがにぎわいました。', { who: w, tone: 'good', mv: 'keys' }); pay(S, i, amt(S, 10, 22), 'gift'); }],
+  [4, (S, i) => { const w = npc(S, i, [3, 0]); note(S, i, `${WHO[w]}のギター教室`, '「このカード、あげるよ」', { who: w, tone: 'good', mv: 'point' }); gain(S, i, drawCard(S)); }],
+  [5, (S, i, p) => { if (p.money <= 0) return; note(S, i, '税金のおしらせ', '持っているお金の5%を、おさめました。', { tone: 'bad' }); pay(S, i, -Math.max(10, Math.min(round(p.money * 0.05), round(20000 * yf(S)))), 'red'); }],
+  [5, (S, i, p) => { const base = Math.max(round(500 * yf(S)), Math.min(round(Math.max(0, p.money) * 0.1), round(30000 * yf(S)))); if (rand(S) < 0.55) { note(S, i, '株で大もうけ', '買っていた株が、ぐんぐん上がりました。', { tone: 'good' }); pay(S, i, base, 'gift'); } else { note(S, i, '株で大ぞん', '買っていた株が、すとんと下がりました。', { tone: 'bad' }); pay(S, i, -round(base * 0.8), 'red'); } }],
+  [4, (S, i) => { const l = props.filter(x => S.owner[x.id] === i && S.lv[x.id] < 2); if (!l.length) { note(S, i, 'テレビの取材がきた', '旅のようすが放送されて、出演料をもらいました。', { tone: 'good' }); pay(S, i, amt(S, 6, 12), 'gift'); return; } note(S, i, 'テレビの取材がきた', 'お店に行列ができて、1だん大きくなりました。', { tone: 'good' }); lvUp(S, i); }],
+  [4, (S, i) => { note(S, i, 'スリにあった！', '人ごみで、お財布がかるくなっていました。', { tone: 'bad' }); if (!guard(S, i)) pay(S, i, -amt(S, 4, 10), 'red'); }],
+  [4, (S, i, p) => { note(S, i, '影っこのいたずら', '小さな影が、ポケットをごそごそ…', { tone: 'bad', art: 'king' }); if (guard(S, i)) return; if (p.cards.length) { const k = ri(S, 0, p.cards.length - 1), card = p.cards.splice(k, 1)[0]; S.out.push({ e: 'lose', s: i, card }); } else pay(S, i, -amt(S, 2, 6), 'red'); }],
+  [3, (S, i) => { note(S, i, '青りんごの木の下で', 'きらきら光る、青りんごの精に出会いました。', { tone: 'good', art: 'fairy' }); giveFairy(S, i); }],
+  [5, (S, i) => { note(S, i, '迷子の子を助けた', '町の人気者になって、お礼がとどきました。', { tone: 'good' }); pay(S, i, amt(S, 8, 18), 'gift'); }],
+  [4, (S, i, p) => { note(S, i, 'タイムセールのチラシ', '次に買う物件1つが、半額になります。', { tone: 'good' }); p.half = true; }],
+  [4, (S, i) => { note(S, i, '航空会社のキャンペーン', '「空の旅パス」が当たりました。', { tone: 'good' }); gain(S, i, CI.sky); }],
+  [5, (S, i) => { note(S, i, 'お祭りの屋台を手伝った', 'やきそばが飛ぶように売れました。', { tone: 'good' }); pay(S, i, round(ri(S, 6, 14) * 100 * BLUE[month(S)] * yf(S)), 'gift'); }],
+  [3, (S, i, p) => { note(S, i, '運転席を見学', '運転士さんの特別サービス。もう1回、自分の番です！', { tone: 'good' }); p.again = true; }],
+  [3, (S, i) => { note(S, i, '宝の地図を見つけた', 'ほってみたら、小判がざくざく！', { tone: 'good' }); pay(S, i, amt(S, 30, 60), 'gift'); }],
+  [3, (S, i) => { const k = pickR(S, [0, 1, 2, 3].filter(x => x !== i)), v = amt(S, 5, 10); S.out.push({ e: 'note', s: i, title: '旅先で ばったり', text: 'ライバルと記念写真。雑誌にのって、ふたりにお礼がとどきました。', tone: 'good', with: k }); pay(S, i, v, 'gift'); pay(S, k, v, 'gift'); }],
+];
+const DREAMLAND = [
+  [6, (S, i, p) => { note(S, i, '妖精の粉がふってきた', 'ふわり。体がかるくなって、もう1回 自分の番です！', { tone: 'good', art: 'fairy' }); p.again = true; }],
+  [6, (S, i) => { note(S, i, '魔法のランプ', 'こすると、ランプの精が出てきました。「願いを1つ、かなえよう」', { tone: 'good' }); return ask(S, i, 'wish'); }],
+  [5, (S, i, p) => { if (p.at === CASTLE) return; note(S, i, 'かぼちゃの馬車', '魔法の馬車が、お城の広場までおくってくれました。', { tone: 'good' }); hop(S, i, CASTLE); stamp(S, i, CASTLE); }],
+  [5, (S, i) => { note(S, i, '12時の鐘が鳴った', '魔法がとける前に、ガラスの靴をひろいました。', { tone: 'good' }); pay(S, i, amt(S, 20, 45), 'gift'); }],
+  [4, (S, i, p) => { if (rand(S) < 0.4) { note(S, i, 'あやしいりんご売り', 'ひと口かじると…青りんごでした！ 元気いっぱい、おこづかいも。', { tone: 'good' }); pay(S, i, amt(S, 10, 25), 'gift'); } else { note(S, i, 'あやしいりんご売り', 'ひと口かじると、ねむくなってきました。次の番は1回休みです。', { tone: 'bad' }); p.rest = 1; } }],
+  [5, (S, i) => { note(S, i, '海賊の宝箱', 'かぎがぴったり合って、金貨がざくざく！', { tone: 'good' }); pay(S, i, amt(S, 25, 55), 'gift'); }],
+  [5, (S, i) => { const w = npc(S, i, DREAMERS); note(S, i, '夜のパレードに飛び入り', `${WHO[w]}といっしょに手をふって、おひねりをもらいました。`, { who: w, tone: 'good', mv: 'dance' }); pay(S, i, amt(S, 12, 28) + round(count(S, i, 'd') * 300 * yf(S)), 'gift'); }],
+  [4, (S, i) => { note(S, i, 'ほうきが止まらない！', '魔法使いの弟子のいたずらで水びたし。そうじ代をはらいました。', { tone: 'bad' }); pay(S, i, -amt(S, 3, 8), 'red'); }],
+  [5, (S, i) => { note(S, i, '流れ星に願いごと', '「りんごのお守り」が、空からふってきました。', { tone: 'good' }); gain(S, i, CI.charm); }],
+  [4, (S, i, p) => { const to = pickR(S, M.areas['夢の国'].filter(x => x !== p.at)); note(S, i, '風船の家で空の旅', `ふわふわ飛んで、${nodes[to].name}に着きました。`, { tone: 'odd' }); hop(S, i, to); stamp(S, i, to); }],
+  [4, (S, i) => { note(S, i, 'おとぎの森の光', '木のかげから、青りんごの精がついてきました。', { tone: 'good', art: 'fairy' }); giveFairy(S, i); }],
+  [5, (S, i) => { note(S, i, 'おみやげのくじ', '夢の国のくじで、カードが当たりました。', { tone: 'good' }); gain(S, i, drawCard(S)); }],
+];
+const CRUISE = [
+  [6, (S, i) => { note(S, i, 'クルーズ船のショー', 'デッキで歌とおどりを楽しみました。船からのおくりものも。', { tone: 'good', art: 'ship' }); pay(S, i, amt(S, 12, 26), 'gift'); }],
+  [6, (S, i) => { note(S, i, '船長さんにあいさつ', '「よい旅を！」記念に、カードをもらいました。', { tone: 'good', art: 'ship' }); gain(S, i, drawCard(S)); }],
+  [5, (S, i, p) => { note(S, i, 'ごちそうビュッフェ', '食べほうだいで元気いっぱい。もう1回 自分の番です！', { tone: 'good', art: 'ship' }); p.again = true; }],
+  [5, (S, i) => { note(S, i, '海の上の花火', '夜空に大きな花。みんなにも、しあわせのおすそわけ。', { tone: 'good', art: 'ship' }); for (let k = 0; k < 4; k++) pay(S, k, round((k === i ? 2000 : 500) * yf(S)), 'gift'); }],
+  [3, (S, i, p) => { note(S, i, '船よい…', '波が高くて、ふらふら。次の番は1回休みです。', { tone: 'bad', art: 'ship' }); p.rest = 1; }],
+  [4, (S, i) => { note(S, i, 'イルカの群れ', 'イルカといっしょに、青りんごの精がやってきました。', { tone: 'good', art: 'fairy' }); giveFairy(S, i); }],
+];
+function mystery(S, i, n) {
+  const p = S.seats[i]; S.out.push({ e: 'mystery', s: i });
+  for (let k = 0; k < 6; k++) { const n0 = S.out.length, r = pickW(S, n.cruise ? CRUISE : n.dream ? DREAMLAND : TOWN)[1](S, i, p); if (r === true) return true; if (S.out.length > n0) return false; }
+  return false;
+}
+// ---------- ミニゲーム ----------
+function minigame(S, i) {
+  const k = pickR(S, ['chest', 'hl', 'stop']); S.out.push({ e: 'game', s: i, k });
+  if (k === 'chest') ask(S, i, 'chest');
+  else if (k === 'hl') ask(S, i, 'hl', { cur: ri(S, 2, 12), pot: round(1000 * yf(S)), n: 0 });
+  else { S.ask = { kind: 'stop', s: i, base: round(8000 * yf(S)) }; S.phase = 'game'; S.out.push({ e: 'ask', s: i, kind: 'stop' }); }
+}
+function answer(S, x) {                              // えらぶ場面の答え
+  const a = S.ask, i = S.turn, p = S.seats[i]; if (!a || !Number.isInteger(x) || x < 0) return false;
+  if (a.kind === 'box') {
+    if (x > 1) return false; S.q++;
+    if (x === 1) note(S, i, 'そっとしておいた', '箱は、そのままにして先へ進みました。', { tone: 'odd' });
+    else { const r = rand(S); if (r < 0.5) { note(S, i, '箱の中は…金貨！', 'ぎっしりつまっていました。', { tone: 'good' }); pay(S, i, amt(S, 20, 50), 'gift'); } else if (r < 0.8) { note(S, i, '箱の中は…カード！', 'めずらしいカードが入っていました。', { tone: 'good' }); gain(S, i, pickR(S, [CI.three, CI.balloon, CI.hour, CI.free, CI.full, CI.ring])); } else { note(S, i, '箱の中は…影っこ！', 'びっくりして、お財布を落としました。', { tone: 'bad', art: 'king' }); if (!guard(S, i)) pay(S, i, -amt(S, 5, 12), 'red'); } }
+    endTurn(S); return true;
+  }
+  if (a.kind === 'wish') {
+    if (x > 2) return false; S.q++;
+    if (x === 0) { note(S, i, '願いがかなった！', 'お金が、どっさり出てきました。', { tone: 'good' }); pay(S, i, amt(S, 40, 80), 'gift'); }
+    else if (x === 1) { note(S, i, '願いがかなった！', 'カードが2枚、ひらひらと。', { tone: 'good' }); gain(S, i, drawCard(S)); gain(S, i, drawCard(S)); }
+    else if (lvUp(S, i) < 0) { note(S, i, '願いは、またこんど', '大きくするお店がなかったので、おこづかいをくれました。', { tone: 'odd' }); pay(S, i, amt(S, 20, 40), 'gift'); }
+    endTurn(S); return true;
+  }
+  if (a.kind === 'chest') {
+    if (x > 2) return false; S.q++; const all = ['gold', 'card', 'imp']; for (let k = 2; k > 0; k--) { const j = ri(S, 0, k); [all[k], all[j]] = [all[j], all[k]]; }
+    S.out.push({ e: 'chest', s: i, pick: x, all });
+    if (all[x] === 'gold') { p.stat.game++; pay(S, i, amt(S, 40, 80), 'gift'); } else if (all[x] === 'card') { p.stat.game++; gain(S, i, drawCard(S)); pay(S, i, amt(S, 5, 10), 'gift'); } else if (!guard(S, i)) pay(S, i, -amt(S, 6, 12), 'red');
+    endTurn(S); return true;
+  }
+  if (a.kind === 'hl') {
+    if (x > 2 || (x === 2 && !a.n)) return false; S.q++;
+    if (x === 2) { S.out.push({ e: 'hl', s: i, stop: true, pot: a.pot }); p.stat.game++; pay(S, i, a.pot, 'gift'); endTurn(S); return true; }
+    let next = ri(S, 1, 13); if (next === a.cur) next = a.cur < 13 ? a.cur + 1 : 1;
+    const win = (x === 0) === (next > a.cur);
+    if (!win) { S.out.push({ e: 'hl', s: i, cur: a.cur, next, win, pot: 0 }); endTurn(S); return true; }
+    a.pot *= 2; a.n++; a.cur = next; S.out.push({ e: 'hl', s: i, cur: a.cur, next, win, pot: a.pot, n: a.n });
+    if (a.n >= 5) { p.stat.game++; pay(S, i, a.pot, 'gift'); endTurn(S); }
+    return true;
+  }
+  if (a.kind === 'take') {
+    const id = a.ids[x]; if (id == null) return false; S.q++; const o = S.owner[id], v = value(S, id);
+    S.ask = null; S.phase = 'turn';
+    if (o < 0 || o === i || p.money < v) return true;
+    S.owner[id] = i; S.out.push({ e: 'takeover', s: i, from: o, id, v }); pay(S, i, -v, 'give'); pay(S, o, v, 'hat'); return true;
+  }
+  return false;
+}
+
+// ---------- 影の大王と、青りんごの精 ----------
+function prank(S) {                                  // ついている人の番の終わりに、いたずら
   const i = S.turn, p = S.seats[i]; if (S.tanuki !== i) return;
-  S.tanAge++; const big = S.tanAge >= 4 && rand(S) < 0.5, r = rand(S);
-  if (r < 0.1 && !big) { const v = round(ri(S, 3, 10) * 100 * yf(S)); S.out.push({ e: 'prank', s: i, k: 'gift', v }); pay(S, i, v, 'gift'); return; }
+  S.tanAge++; const ev = (k, o) => S.out.push(Object.assign({ e: 'prank', s: i, k }, o)), half = p.char === 6 ? 0.5 : 1;
+  if (nodes[p.at].dream && rand(S) < 0.5) { ev('magic'); return; }   // 夢の国では、魔法の光にじゃまされる
+  const big = S.tanAge >= 4 && rand(S) < 0.5, r = rand(S);
+  if (r < 0.1 && !big) { const v = amt(S, 3, 10); ev('gift', { v }); pay(S, i, v, 'gift'); return; }
   if (guard(S, i)) return;
   p.stat.prank++;
-  const mine = props.filter(x => S.owner[x.id] === i);
-  if (big) { const v = round(ri(S, 20, 45) * 100 * yf(S)); S.out.push({ e: 'prank', s: i, k: 'big', v }); pay(S, i, -v, 'prank'); S.tanAge = 0; return; }
-  if (r < 0.3 && p.cards.length) { const k = ri(S, 0, p.cards.length - 1), card = p.cards.splice(k, 1)[0]; S.out.push({ e: 'prank', s: i, k: 'card', card }); return; }
-  if (r < 0.45 && mine.length) { const x = pickR(S, mine); S.owner[x.id] = -1; const v = Math.floor(x.price / 2); S.out.push({ e: 'prank', s: i, k: 'sell', id: x.id, v }); pay(S, i, v, 'sell'); return; }
-  const v = round(ri(S, 3, 12) * 100 * yf(S)); S.out.push({ e: 'prank', s: i, k: 'waste', v, thing: ri(S, 0, 7) }); pay(S, i, -v, 'prank');
+  const mine = props.filter(x => S.owner[x.id] === i), d = dist(S.dest);
+  if (big) { const v = round(ri(S, 20, 45) * 100 * yf(S) * half); ev('big', { v }); pay(S, i, -v, 'prank'); S.tanAge = 0; return; }
+  if (r < 0.24 && p.cards.length) { const k = ri(S, 0, p.cards.length - 1), card = p.cards.splice(k, 1)[0]; ev('card', { card }); return; }
+  if (r < 0.36 && mine.length) { const x = pickR(S, mine), v = Math.floor(value(S, x.id) / 2); S.owner[x.id] = -1; S.lv[x.id] = 0; ev('sell', { id: x.id, v }); pay(S, i, v, 'sell'); return; }
+  if (r < 0.46) { const l = stations.filter(s => d[s.id] >= 12 && s.id !== p.at); if (l.length) { const to = pickR(S, l).id; ev('blow', { to }); hop(S, i, to); return; } }
+  if (r < 0.54) { const l = nodes.filter(n => n.type !== 's' && d[n.id] >= 1 && d[n.id] <= 6 && !S.traps[n.id]), ids = []; for (let k = 0; k < 3 && l.length; k++) { const j = ri(S, 0, l.length - 1); ids.push(l.splice(j, 1)[0].id); } if (ids.length) { for (const id of ids) S.traps[id] = 3; ev('trap', { ids }); return; } }
+  if (r < 0.62 && p.money > 0) { const v = Math.max(10, Math.min(round(p.money * 0.1 * half), round(30000 * yf(S)))); ev('tax', { v }); pay(S, i, -v, 'prank'); return; }
+  if (r < 0.68) { const l = mine.filter(x => S.lv[x.id] > 0); if (l.length) { const x = pickR(S, l); S.lv[x.id]--; ev('lv', { id: x.id }); return; } }
+  if (r < 0.74) { const v = round(300 * yf(S)), mineV = round(1500 * yf(S) * half); ev('feast', { v: mineV }); for (let k = 0; k < 4; k++) pay(S, k, k === i ? -mineV : -v, k === i ? 'prank' : 'give'); return; }
+  const v = round(ri(S, 3, 12) * 100 * yf(S) * half); ev('waste', { v, thing: ri(S, 0, 11) }); pay(S, i, -v, 'prank');
+}
+function fairyGift(S) {                              // ついている人の番の終わりに、おくりもの
+  const i = S.turn, p = S.seats[i]; if (S.fairy !== i) return;
+  S.fairyLeft--; const r = rand(S), ev = (k, o) => S.out.push(Object.assign({ e: 'fairyGift', s: i, k }, o));
+  if (r < 0.5) { const v = amt(S, 6, 16); ev('money', { v }); pay(S, i, v, 'gift'); }
+  else if (r < 0.75) { ev('card'); gain(S, i, drawCard(S)); }
+  else if (r < 0.9) { ev('half'); p.half = true; }
+  else { ev('lv'); if (lvUp(S, i) < 0) pay(S, i, amt(S, 8, 16), 'gift'); }
+  if (S.fairyLeft <= 0) { S.fairy = -1; S.out.push({ e: 'fairyBye', s: i }); }
 }
 function endTurn(S) {
-  prank(S);
-  const p = S.seats[S.turn]; p.used = false; S.opts = null; S.dice = null; S.phase = 'turn';
-  if (S.turn < 3) { S.turn++; return; }
-  S.turn = 0;
-  if (S.mi < 11) { S.mi++; S.out.push({ e: 'month', m: month(S), year: S.year }); happen(S); return; }
-  closing(S);
+  const i = S.turn, p = S.seats[i];
+  prank(S); fairyGift(S); if (p.shield > 0) p.shield--;
+  p.used = false; S.opts = null; S.dice = null; S.fly = null; S.ask = null; S.phase = 'turn';
+  if (p.again) { p.again = false; S.out.push({ e: 'again', s: i }); return; }
+  advance(S);
 }
-// 決算
+function advance(S) {                                // 次の人へ。4人まわったら月が進む。お休みの人は飛ばす
+  for (;;) {
+    if (S.turn < 3) S.turn++;
+    else {
+      S.turn = 0; S.hist.push([0, 1, 2, 3].map(i => assets(S, i)));
+      if (S.mi >= 11) { closing(S); return; }
+      S.mi++; S.out.push({ e: 'month', m: month(S), year: S.year }); monthStart(S);
+    }
+    const p = S.seats[S.turn]; if (!p.rest) return; p.rest--; S.out.push({ e: 'rest', s: S.turn });
+  }
+}
+// ---------- 決算 ----------
 function closing(S) {
-  const rows = [0, 1, 2, 3].map(i => {
-    const inc = income(S, i), master = FUKUI.every(st => stations[st].props.some(p => S.owner[p] === i)) ? round(10000 * yf(S)) : 0;
-    S.seats[i].money += inc + master; S.seats[i].ok = false;
-    return { s: i, inc, master };
-  });
+  const eco = S.eco > 0 ? 1.2 : S.eco < 0 ? 0.8 : 1, y = yf(S);
+  const rows = [0, 1, 2, 3].map(i => ({ s: i, inc: Math.floor(income(S, i) * eco * (S.seats[i].boost ? 1.5 : 1)), boost: S.seats[i].boost, aw: [] }));
+  const top = (f, min) => { const v = [0, 1, 2, 3].map(f), mx = Math.max(...v); return mx >= min ? [0, 1, 2, 3].filter(i => v[i] === mx) : []; };
+  const AW = [['ふくい名人', i => FUKUI.every(st => stations[st].props.some(q => S.owner[q] === i)) ? 1 : 0, 1, 20000], ['グルメ王', i => count(S, i, 'f'), 5, 3000], ['音楽プロデューサー', i => count(S, i, 'm'), 3, 4000], ['夢の国の王さま', i => count(S, i, 'd'), 3, 4000], ['ホテル王', i => count(S, i, 't'), 5, 3000],
+    ['独占王', i => stations.reduce((a, s) => a + (mono(S, s.id) === i ? 1 : 0), 0), 2, 5000], ['旅の達人', i => S.seats[i].nst, 8, 3000], ['到着王', i => S.seats[i].stat.yd, 2, 3000]];
+  for (const [name, f, min, v] of AW) for (const i of top(f, min)) rows[i].aw.push([name, round(v * y)]);
+  for (const r of rows) { const p = S.seats[r.s]; r.sum = r.inc + r.aw.reduce((a, x) => a + x[1], 0); p.money += r.sum; p.ok = false; p.boost = false; p.stat.yd = 0; }
   for (const r of rows) r.total = assets(S, r.s);
-  S.log.push({ year: S.year, rows }); S.phase = 'settle'; S.out.push({ e: 'settle', year: S.year });
+  S.log.push({ year: S.year, rows, eco: S.eco }); S.phase = 'settle'; S.out.push({ e: 'settle', year: S.year });
 }
 function afterSettle(S) {
   if (S.year >= S.cfg.years) { S.phase = 'over'; S.out.push({ e: 'over' }); return; }
-  S.year++; S.mi = 0; S.phase = 'turn'; S.bonus = bonusOf(S, dist(S.seats[0].at)[S.dest]); S.out.push({ e: 'month', m: 4, year: S.year });
+  S.year++; S.mi = 0; S.phase = 'turn'; S.turn = 0; S.bonus = bonusOf(S, dist(S.seats[0].at)[S.dest]); S.out.push({ e: 'month', m: 4, year: S.year }); yearGift(S);
+  const p = S.seats[0]; if (p.rest) { p.rest--; S.out.push({ e: 'rest', s: 0 }); advance(S); }
 }
-// 月の初めの出来事（ときどき）
-function happen(S) {
-  const m = month(S); if (rand(S) > 0.5) return;
-  const owners = sts => { const out = [0, 0, 0, 0]; for (const st of sts) for (const p of stations[st].props) { const o = S.owner[p]; if (o >= 0) out[o] += props[p].price; } return out; };
-  const list = [];
-  const give = (title, text, vals, who) => { const ch = vals.map((v, i) => [i, round(v)]).filter(x => x[1]); if (!ch.length) return; S.out.push({ e: 'news', title, text, ch, who }); for (const [i, v] of ch) pay(S, i, v, 'news'); };
-  const bonusBy = (sts, rate) => owners(sts).map(v => v * rate);
-  if (m === 11 || m === 12) list.push(() => give('越前がに解禁！', '越前海岸・東尋坊・敦賀に物件がある人に、かにの売り上げが入ります。', bonusBy([M.byName['越前海岸'], M.byName['東尋坊'], M.byName['敦賀']], 0.15)));
-  // 青りんご音楽と夢と魔法の出来事（多めに出るよう、ほかより本数を多くする）
-  const byCat = (cat, rate) => [0, 1, 2, 3].map(i => 500 * yf(S) + props.reduce((a, p) => p.cat === cat && S.owner[p.id] === i ? a + p.price * rate : a, 0));
-  const onlyCat = (cat, rate) => [0, 1, 2, 3].map(i => props.reduce((a, p) => p.cat === cat && S.owner[p.id] === i ? a + p.price * rate : a, 0));
-  const present = (title, text, i, card, who) => { S.out.push({ e: 'news', title, text, ch: [], to: i, who }); gain(S, i, card); };
-  const BAND = () => pickR(S, [0, 1, 3]), DREAM = () => pickR(S, [4, 2, 5, 6]);
-  list.push(() => give('青りんごの野外ライブ！', '音楽の物件がある人にチケットの売り上げ。みんなにも記念グッズのお金がとどきます。', byCat('m', 0.15), BAND()));
-  list.push(() => give('新しい曲が大ヒット！', '音楽の物件がある人に、大きな売り上げが入ります。', onlyCat('m', 0.25), 0));
-  list.push(() => give('青りんごのドームツアー', '全国から人が集まりました。みんなに交通のもうけ、音楽の物件にはさらに売り上げ。', byCat('m', 0.12), BAND()));
-  list.push(() => give('夢の国の夜のパレード', '夢と魔法の物件がある人に入場の売り上げ。みんなにもおみやげのお金がとどきます。', byCat('d', 0.15), DREAM()));
-  list.push(() => give('お城に花火があがる', '夢と魔法の物件がある人に、大きな売り上げが入ります。', onlyCat('d', 0.25), 4));
-  list.push(() => give('12時の鐘とかぼちゃの馬車', '夢の世界が大にぎわい。みんなにお祝いのお金、夢と魔法の物件にはさらに売り上げ。', byCat('d', 0.12), DREAM()));
-  list.push(() => present('ペンライトの海', '客席がきらきら。応援の力でカードがとどきました。', ri(S, 0, 3), drawCard(S), BAND()));
-  list.push(() => present('魔法の杖ひとふり', 'いちばん苦しい人に「ぴったり切符」がとどきました。', rank(S)[3], CI.just, DREAM()));
-  list.push(() => give('恐竜の化石が出た！', '勝山と福井に物件がある人に、見物客のお金が入ります。', bonusBy([M.byName['勝山'], M.byName['福井']], 0.12)));
-  if (m === 8 || m === 9) list.push(() => { const hit = [0, 1, 2, 3].map(i => ['九州', '四国', '沖縄'].includes(nodes[S.seats[i].at].area) ? -round(1500 * yf(S)) : 0); give('台風がきた！', '九州・四国・沖縄にいる人は、足止めで出費がかさみました。', hit); });
-  if (m === 1) list.push(() => give('お年玉', '新しい年です。みんなにお年玉がとどきました。', [1, 1, 1, 1].map(() => 1000 * yf(S))));
-  if (m === 10 || m === 11) list.push(() => give('豊作の秋', '農業・漁業の物件がある人に、実りのお金が入ります。', [0, 1, 2, 3].map(i => props.reduce((a, p) => p.cat === 'a' && S.owner[p.id] === i ? a + p.price * 0.12 : a, 0))));
-  if (m === 7 || m === 8) list.push(() => give('夏の旅行ブーム', '観光の物件がある人に、お客さんがどっと来ました。', [0, 1, 2, 3].map(i => props.reduce((a, p) => p.cat === 't' && S.owner[p.id] === i ? a + p.price * 0.05 : a, 0))));
-  list.push(() => { const last = rank(S)[3]; const v = [0, 0, 0, 0]; v[last] = 2000 * yf(S); give('応援のおたより', 'いまいちばん苦しい人に、町の人から応援がとどきました。', v); });
-  list.push(() => { const st = pickR(S, stations); give(`${st.name}で大まつり`, `${st.name}に物件がある人に、まつりの売り上げが入ります。`, bonusBy([st.id], 0.3)); });
-  pickR(S, list)();
+
+// ---------- 月の初めの出来事 ----------
+// お祭り：[月, 題, 文, 駅]  その駅に物件がある人に売り上げ
+const FEST = [
+  [[2], 'さっぽろ雪まつり', '雪と氷の像を見に、世界じゅうから人が来ました。', '札幌 小樽'], [[8], '青森ねぶた祭', '大きなねぶたが、町をねり歩きます。', '青森 弘前'], [[8], '仙台七夕まつり', '色とりどりの吹き流しが、商店街をかざります。', '仙台'],
+  [[7], '祇園祭', '山ほこがゆっくり進みます。', '京都 大津'], [[8], '阿波おどり', 'おどる人も見る人も、みんな笑顔です。', '徳島 淡路島'], [[8], 'よさこい祭り', '鳴子の音が、町じゅうにひびきます。', '高知'], [[5], '博多どんたく', '町じゅうがパレードになりました。', '福岡 北九州'],
+  [[10], '長崎くんち', '龍がおどり、船がまわります。', '長崎 佐世保'], [[7], '天神祭', '川に船がならび、花火があがります。', '大阪'], [[4, 10], '高山祭', 'からくり人形の屋台がならびます。', '高山 白川郷'], [[8], '長岡の大花火', '夜空いっぱいの花火に、歓声があがります。', '新潟 上越'],
+  [[10, 11], '神さまが集まる月', '全国の神さまが、出雲に集まっています。', '出雲 松江'], [[5], '三国祭', '大きな武者人形の山車が、港町を進みます。', '東尋坊 あわら温泉 丸岡'], [[9], '敦賀まつり', '山車がならび、港町がにぎわいます。', '敦賀 三方五湖'], [[2], '勝山左義長まつり', '色あざやかなやぐらの上で、太鼓がはずみます。', '勝山 大野 永平寺'],
+  [[3], 'お水送り', '若狭から奈良へ、春を呼ぶ水が送られます。', '小浜 高浜 奈良'], [[11, 12], '越前がに解禁！', 'かにを食べに、お客さんがどっと来ました。', '越前海岸 東尋坊 敦賀'], [[4], 'お花見日和', '桜の名所が、花見のお客さんでいっぱいです。', '弘前 上越 姫路 福井'], [[6], '恐竜の化石が出た！', '新しい恐竜が見つかって、見物の人が集まりました。', '勝山 福井'],
+  [[10], '鯖江のものづくり祭り', 'めがねと漆の工房に、お客さんが集まりました。', '鯖江 武生 池田'], [[5], '那覇ハーリー', '海の上の舟のきょうそうで、港がわきます。', '那覇 名護'], [[9], 'おわら風の盆', '夜の町に、しずかな歌とおどりが流れます。', '富山 黒部'], [[6], '百万石まつり', 'お城の町を、大きな行列が進みます。', '金沢 加賀温泉 七尾'],
+];
+function monthStart(S) {
+  const m = month(S);
+  if (S.ecoLeft > 0 && --S.ecoLeft === 0) { S.eco = 0; S.out.push({ e: 'eco', v: 0 }); }
+  for (const k of Object.keys(S.traps)) if (--S.traps[k] <= 0) delete S.traps[k];
+  if (S.fest && --S.fest.left <= 0) { S.fest = null; S.out.push({ e: 'festEnd' }); }
+  if (S.year === S.cfg.years && S.mi === 9) { S.bonus *= 2; S.out.push({ e: 'sprint', v: S.bonus }); }
+  if (m === 12) { S.out.push({ e: 'news', title: 'メリークリスマス！', text: 'サンタさんから、みんなにカードが1枚ずつとどきました。', ch: [], who: pickR(S, DREAMERS), all: true }); for (let i = 0; i < 4; i++) gain(S, i, drawCard(S)); }
+  else if (m === 1) { const rk = rank(S), v = [0, 0, 0, 0]; rk.forEach((i, n) => { v[i] = round([1000, 1500, 2000, 3000][n] * yf(S)); }); S.out.push({ e: 'news', title: 'あけましておめでとう', text: 'みんなにお年玉がとどきました。苦しい人ほど多めです。', ch: v.map((x, i) => [i, x]), who: pickR(S, BAND) }); for (let i = 0; i < 4; i++) pay(S, i, v[i], 'news'); }
+  else if (rand(S) < 0.62) happen(S, m);
+  if (!S.fest && rand(S) < 0.2) startFest(S);
+}
+function startFest(S) {                              // ライブやパレードの会場が決まる。行くと、いいことがある
+  const kind = rand(S) < 0.55 ? 'm' : 'd', l = stations.filter(s => s.id !== S.dest && s.props.some(q => props[q].cat === kind && props[q].price >= 20000)); if (!l.length) return;
+  const st = pickR(S, l), ch = [0, 1, 2, 3].map(i => [i, round(st.props.reduce((a, q) => a + (S.owner[q] === i && props[q].cat === kind ? props[q].price * 0.08 : 0), 0))]).filter(x => x[1]);
+  S.fest = { node: st.id, kind, left: 3, got: [0, 0, 0, 0] }; S.out.push({ e: 'fest', node: st.id, kind, ch }); for (const [i, v] of ch) pay(S, i, v, 'news');
+}
+function happen(S, m) {
+  const sts = names => names.split(' ').map(n => M.byName[n]), list = [], last = () => rank(S)[3], all = v => [v, v, v, v];
+  const owners = l => { const out = [0, 0, 0, 0]; for (const st of l) for (const p of stations[st].props) { const o = S.owner[p]; if (o >= 0) out[o] += props[p].price; } return out; };
+  const give = (title, text, vals, who) => { const ch = vals.map((v, i) => [i, round(v)]).filter(x => x[1]); if (!ch.length) return false; S.out.push({ e: 'news', title, text, ch, who }); for (const [i, v] of ch) pay(S, i, v, 'news'); return true; };
+  const cat = (c, rate) => [0, 1, 2, 3].map(i => props.reduce((a, p) => p.cat === c && S.owner[p.id] === i ? a + p.price * rate : a, 0)), add = (a, b) => a.map((v, i) => v + b[i]), base = v => all(v * yf(S));
+  const present = (title, text, l, card, who) => { S.out.push({ e: 'news', title, text, ch: [], to: l.length === 1 ? l[0] : undefined, all: l.length > 1, who }); for (const i of l) gain(S, i, card == null ? drawCard(S) : card); return true; };
+  const band = () => pickR(S, BAND), dream = () => pickR(S, DREAMERS), on = (ms, f) => { if (!ms) list.push(f); else if (ms.includes(m)) list.push(f, f, f, f); };   // その月だけの出来事は、出やすくする
+  // 青りんご音楽の出来事（曲の名前にちなむ。歌詞は使わない）
+  on(null, () => give('青りんごの野外ライブ！', '音楽の物件がある人にチケットの売り上げ。みんなにも記念グッズのお金がとどきます。', add(cat('m', 0.15), base(500)), band()));
+  on(null, () => give('新しい曲が大ヒット！', '音楽の物件がある人に、大きな売り上げが入ります。', cat('m', 0.25), 0));
+  on(null, () => give('青りんごのドームツアー', '全国から人が集まりました。みんなに交通のもうけ、音楽の物件にはさらに売り上げ。', add(cat('m', 0.12), base(500)), band()));
+  on([4, 5], () => give('ライラックの咲くころ', '春にぴったりの曲が、町じゅうで流れています。音楽の物件に売り上げ、みんなにも応援のお金。', add(cat('m', 0.15), base(500)), band()));
+  on([7, 8], () => give('青と夏のフェス', '夏のフェスが大にぎわい。音楽の物件と、食べものの屋台に売り上げです。', add(cat('m', 0.2), cat('f', 0.05)), band()));
+  on([8], () => give('サママ・フェスティバル！', 'みんなで海へ！ 全員に、夏休みのおこづかいがとどきました。', base(1500), band()));
+  on([7, 8], () => give('点描の花火大会', '夏の夜空に大きな花火。観光と音楽の物件に、お客さんがどっと来ました。', add(cat('t', 0.06), cat('m', 0.1)), band()));
+  on([7, 8, 9], () => give('インフェルノの熱気', '激辛ブームがやってきた！ 食べものの物件に売り上げが入ります。', cat('f', 0.1), band()));
+  on([12, 2], () => give('Soranjiの星空', '冬の星空がきれいな夜。音楽と観光の物件に売り上げが入ります。', add(cat('m', 0.12), cat('t', 0.04)), band()));
+  on([3], () => give('春愁の卒業式', '旅立ちの季節。学び・しごとの物件にお祝い、みんなにも花束代がとどきます。', add(cat('e', 0.5), base(500)), band()));
+  on(null, () => { const v = [0, 0, 0, 0]; v[last()] = 3000 * yf(S); return give('ケセラセラの日', 'なるようになるさ。いまいちばん苦しい人に、うれしい知らせがとどきました。', v, band()); });
+  on(null, () => present('Magicの夜', '魔法みたいな夜。みんなにカードが1枚ずつとどきました。', [0, 1, 2, 3], null, band()));
+  on(null, () => give('ダンスホールで踊ろう', 'みんなで踊って、町じゅうが元気に。全員におこづかいがとどきました。', base(1000), band()));
+  on(null, () => { S.bonus = round(S.bonus * 1.5); S.out.push({ e: 'news', title: 'コロンブスの大発見', text: `目的地で新しい名所が見つかった！ 一番のりの賞金が ${fmt(S.bonus)} にふえました。`, ch: [], who: band() }); return true; });
+  on(null, () => give('familieのつどい', '家族みんなでごはん。食べものの物件に売り上げ、みんなにもおすそわけ。', add(cat('f', 0.08), base(300)), band()));
+  on(null, () => present('ビターバカンス', 'たまにはひと休み。みんなに「りんごのお守り」がとどきました。', [0, 1, 2, 3], CI.charm, band()));
+  on(null, () => give('クスシキ健康ブーム', '体にいいものが大人気。病院と農業・漁業の物件に売り上げが入ります。', add(cat('h', 0.08), cat('a', 0.08)), band()));
+  on([4], () => present('StaRtの合図', '新しい年度のスタート。みんなに二倍汽笛がとどきました。', [0, 1, 2, 3], CI.two, band()));
+  on(null, () => give('breakfastの朝市', '朝ごはんがおいしい朝。食べものと農業・漁業の物件に売り上げが入ります。', add(cat('f', 0.06), cat('a', 0.1)), band()));
+  on(null, () => present('ANTENNAがキャッチ', 'うわさが全国へ。いちばん物件の少ない人に、チャンスのカードがとどきました。', [[0, 1, 2, 3].sort((a, b) => count(S, a) - count(S, b) || a - b)[0]], null, band()));
+  on(null, () => present('ペンライトの海', '客席がきらきら。応援の力で、カードがとどきました。', [ri(S, 0, 3)], null, band()));
+  on(null, () => { if (S.eco) return false; S.eco = 1; S.ecoLeft = 3; S.out.push({ e: 'news', title: 'GOOD DAY', text: 'なんだかいい日。3か月のあいだ、景気がよくなります。', ch: [], who: band() }, { e: 'eco', v: 1 }); return true; });
+  // 夢と魔法の出来事
+  on(null, () => give('夢の国の夜のパレード', '夢と魔法の物件がある人に入場の売り上げ。みんなにもおみやげのお金がとどきます。', add(cat('d', 0.15), base(500)), dream()));
+  on(null, () => give('お城に花火があがる', '夢と魔法の物件がある人に、大きな売り上げが入ります。', cat('d', 0.25), 4));
+  on(null, () => give('12時の鐘とかぼちゃの馬車', '夢の世界が大にぎわい。みんなにお祝いのお金、夢と魔法の物件にはさらに売り上げ。', add(cat('d', 0.12), base(500)), dream()));
+  on(null, () => present('魔法の杖ひとふり', 'いちばん苦しい人に「ぴったり切符」がとどきました。', [last()], CI.just, dream()));
+  on([12, 2], () => give('雪の女王の冬まつり', '氷のお城がきらきら。夢と魔法の物件と、北海道の物件に売り上げが入ります。', add(cat('d', 0.15), owners(M.areas['北海道']).map(v => v * 0.05)), dream()));
+  on(null, () => { const v = [0, 0, 0, 0]; v[ri(S, 0, 3)] = 5000 * yf(S); return give('ランプの精のきまぐれ', 'ひとりだけ、願いがかないました。', v, dream()); });
+  on(null, () => { const v = [0, 0, 0, 0], mx = Math.max(...S.seats.map(p => p.nst)); S.seats.forEach((p, i) => { if (p.nst === mx) v[i] = 4000 * yf(S); }); return give('海賊の宝さがし大会', '駅のスタンプをいちばん集めている人が、宝を見つけました。', v, dream()); });
+  on([10], () => { const ok = give('ハロウィーンの仮装パレード', 'おばけもびっくりの大行列。夢と魔法の物件に売り上げ、影の大王もにげていきました。', add(cat('d', 0.2), base(300)), dream()); if (ok) kingHome(S); return ok; });
+  on([11], () => give('イルミネーションの点灯式', '町じゅうがきらきら。夢と魔法の物件と、音楽の物件に売り上げが入ります。', add(cat('d', 0.15), cat('m', 0.1)), dream()));
+  on(null, () => give('夢の国の記念まつり', '夢の国と舞浜の物件がある人に、お祝いの売り上げが入ります。', owners(M.areas['夢の国'].concat(M.byName['舞浜'])).map(v => v * 0.12), dream()));
+  on(null, () => give('ねずみの楽団のコンサート', '音楽と魔法のゆめの共演。音楽の物件と、夢と魔法の物件に売り上げが入ります。', add(cat('m', 0.1), cat('d', 0.1)), dream()));
+  on([7, 8], () => give('人魚の歌声', '海からきれいな歌が聞こえます。農業・漁業の物件と、夢と魔法の物件に売り上げ。', add(cat('a', 0.1), cat('d', 0.08)), dream()));
+  on(null, () => give('ほうきが止まらない！', '魔法使いの弟子のいたずらで、町が水びたし。みんな、そうじ代をはらいました。', base(-500), dream()));
+  // 日本じゅうの出来事
+  for (const [ms, title, text, names] of FEST) on(ms, () => give(title, text + ` ${names.split(' ').join('・')}に物件がある人に、売り上げが入ります。`, owners(sts(names)).map(v => v * 0.15)));
+  on([8, 9], () => give('台風がきた！', '九州・四国・沖縄にいる人は、足止めで出費がかさみました。', [0, 1, 2, 3].map(i => ['九州', '四国', '沖縄'].includes(nodes[S.seats[i].at].area) ? -1500 * yf(S) : 0)));
+  on([12, 2], () => give('大雪で列車が止まった', '北海道・東北・福井にいる人は、宿代がかさみました。', [0, 1, 2, 3].map(i => ['北海道', '東北', '福井'].includes(nodes[S.seats[i].at].area) ? -1200 * yf(S) : 0)));
+  on([10, 11], () => give('豊作の秋', '農業・漁業の物件がある人に、実りのお金が入ります。', cat('a', 0.12)));
+  on([7, 8], () => give('夏の旅行ブーム', '観光の物件がある人に、お客さんがどっと来ました。', cat('t', 0.05)));
+  on([12, 2], () => give('冬の温泉ブーム', 'あたたかい宿が大人気。観光の物件に売り上げが入ります。', cat('t', 0.04)));
+  on(null, () => give('ものづくり大賞', '日本の技が世界でほめられました。ものづくりの物件に売り上げが入ります。', cat('k', 0.1)));
+  on(null, () => give('グルメ番組で紹介', 'テレビで見たあの味に、行列ができました。食べものの物件に売り上げが入ります。', cat('f', 0.1)));
+  on([2], () => give('受験シーズン', '合格をめざして、みんな勉強中。学び・しごとの物件に売り上げが入ります。', cat('e', 0.5)));
+  on(null, () => { const v = [0, 0, 0, 0]; v[last()] = 2000 * yf(S); return give('応援のおたより', 'いまいちばん苦しい人に、町の人から応援がとどきました。', v); });
+  on(null, () => { const st = pickR(S, stations.filter(s => !s.dream)); return give(`${st.name}で大まつり`, `${st.name}に物件がある人に、まつりの売り上げが入ります。`, owners([st.id]).map(v => v * 0.3)); });
+  on(null, () => { const rk = rank(S), a = rk[0], z = rk[3], v = [0, 0, 0, 0], x = Math.min(round(Math.max(0, S.seats[a].money) * 0.05), round(10000 * yf(S))); v[a] = -x; v[z] = x; return give('おすそわけの日', 'いちばんお金持ちの人から、いちばん苦しい人へ、プレゼントがおくられました。', v); });
+  on(null, () => give('物の値段が上がった', 'お買いものが高くつきました。みんな、持っているお金の3%がへります。', S.seats.map(p => -Math.min(Math.max(0, p.money) * 0.03, 8000 * yf(S)))));
+  on(null, () => { if (S.eco) return false; S.eco = 1; S.ecoLeft = ri(S, 4, 6); S.out.push({ e: 'news', title: '好景気がやってきた！', text: `${S.ecoLeft}か月のあいだ、青マスと目的地の賞金がふえ、決算の収益も1.2倍になります。`, ch: [] }, { e: 'eco', v: 1 }); return true; });
+  on(null, () => { if (S.eco) return false; S.eco = -1; S.ecoLeft = ri(S, 3, 5); S.out.push({ e: 'news', title: '不景気の風…', text: `${S.ecoLeft}か月のあいだ、赤マスの出費がふえます。そのかわり、物件と増築が2割引です。`, ch: [] }, { e: 'eco', v: -1 }); return true; });
+  on(null, () => { const l = props.filter(x => S.owner[x.id] >= 0 && S.lv[x.id] < 2); if (!l.length) return false; const x = pickR(S, l), o = S.owner[x.id]; S.lv[x.id]++; S.out.push({ e: 'news', title: 'テレビで大人気！', text: `「${x.name}」に行列ができて、お店が1だん大きくなりました。`, ch: [], to: o }, { e: 'lv', s: o, id: x.id, lv: S.lv[x.id] }); return true; });
+  on(null, () => { if (S.tanuki < 0) return false; const l = [0, 1, 2, 3].filter(k => k !== S.tanuki && !S.seats[k].shield && S.fairy !== k); if (!l.length) return false; S.out.push({ e: 'news', title: '影の大王のひっこし', text: '大王が、気まぐれで別の人のところへ行きました。', ch: [], art: 'king' }); return setKing(S, pickR(S, l), S.tanuki); });
+  for (let k = 0; k < 8; k++) if (pickR(S, list)()) return;   // 条件が合わない出来事を引いたら、引き直す（8回まで）
 }
 
 // ---------- 出来事を1つ入れる ----------
@@ -216,47 +520,88 @@ function apply(S, ev) {
   if (S.phase === 'turn') {
     if (k === 'r') { S.q++; goMove(S, throwDice(S, 1)); return true; }
     if (k === 'c') { if (!useCard(S, x, y)) return false; S.q++; return true; }
+    if (k === 'x') { const v = fare(S, 'shin'); if (!nodes[p.at].shin || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); const d = throwDice(S, 1); S.dice = d; S.opts = M.shinReach(p.at, d[0]); S.fly = 'shin'; S.phase = 'move'; S.out.push({ e: 'roll', s: i, dice: d, shin: true }); return true; }
+    if (k === 'f') { const v = fare(S, 'air'); if (!nodes[p.at].air || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); goFly(S, M.airports, 'air'); return true; }
     return false;
   }
   if (S.phase === 'move') {
-    const o = k === 'm' && S.opts.find(o => o.to === x); if (!o) return false; S.q++; p.at = o.to; S.opts = null; S.out.push({ e: 'walk', s: i, path: o.path }); arrive(S, o.to, o.path); return true;
+    const o = k === 'm' && S.opts.find(o => o.to === x); if (!o) return false; S.q++; const fly = S.fly; p.at = o.to; S.opts = null; S.fly = null;
+    S.out.push(fly === 'shin' ? { e: 'ride', s: i, path: o.path } : fly ? { e: 'fly', s: i, to: o.to, k: fly } : { e: 'walk', s: i, path: o.path }); arrive(S, o.to, fly && fly !== 'shin' ? [o.to] : o.path); return true;
   }
   if (S.phase === 'shop') {
-    const st = nodes[p.at];
-    if (k === 'b') { const pr = props[x]; if (!pr || pr.st !== p.at || S.owner[x] !== -1) return false; const cost = price(S, i, x); if (p.money < cost) return false; p.money -= cost; if (p.half) p.half = false; S.owner[x] = i; S.q++; S.out.push({ e: 'buy', s: i, id: x, cost, mono: mono(S, p.at) === i }); return true; }
-    if (k === 'B') { const c = CARDS[x]; if (!st.shop || !c || !c.price || p.money < c.price || p.cards.length >= HAND) return false; p.money -= c.price; p.cards.push(x); S.q++; S.out.push({ e: 'bought', s: i, card: x }); return true; }
+    const pr = props[x];
+    if (k === 'b') { if (!pr || pr.st !== p.at || S.owner[x] !== -1) return false; const cost = price(S, i, x); if (p.money < cost) return false; p.money -= cost; if (p.free && pr.price <= 100000) p.free = false; else if (p.half) p.half = false; S.owner[x] = i; S.q++; S.out.push({ e: 'buy', s: i, id: x, cost, mono: mono(S, p.at) === i }); return true; }
+    if (k === 'u') { if (!pr || pr.st !== p.at || S.owner[x] !== i || S.lv[x] >= 2) return false; const cost = upCost(S, i, x); if (p.money < cost) return false; p.money -= cost; p.reform = false; S.lv[x]++; p.stat.up++; S.q++; S.out.push({ e: 'up', s: i, id: x, cost, lv: S.lv[x] }); return true; }
+    if (k === 'B') { const c = CARDS[x]; if (!c || !shopCards(S, p.at).includes(x)) return false; const cost = cardPrice(S, i, x); if (p.money < cost || p.cards.length >= handMax(p)) return false; p.money -= cost; p.cards.push(x); S.q++; S.out.push({ e: 'bought', s: i, card: x, cost }); return true; }
     if (k === 'e') { S.q++; endTurn(S); return true; }
+    return false;
+  }
+  if (S.phase === 'pick') return k === 'k' && answer(S, x);
+  if (S.phase === 'game') {                          // ぴったり停車：点（0〜100）で賞金が決まる
+    if (k !== 'g' || !Number.isInteger(x) || x < 0 || x > 100) return false; S.q++; const a = S.ask, v = round(a.base * (x >= 95 ? 1 : x >= 80 ? 0.5 : x >= 50 ? 0.2 : 0.05));
+    if (x >= 80) p.stat.game++; S.out.push({ e: 'stop', s: i, score: x, v }); pay(S, i, v, 'gift'); endTurn(S); return true;
   }
   return false;
 }
-const price = (S, i, id) => S.seats[i].half ? Math.floor(props[id].price / 2) : props[id].price;
-const shopCards = () => CARDS.map((c, i) => c.price ? i : -1).filter(i => i >= 0);
 
 // ---------- コンピューター ----------  level 0＝やさしい  1＝ふつう  2＝つよい
 function think(S, i) {
-  const p = S.seats[i], lv = p.away ? 1 : S.cfg.level, d = dist(S.dest), ev = (k, ...a) => [S.q, i, k, ...a];
+  const p = S.seats[i], lv = p.away ? 1 : S.cfg.level, d = dist(S.dest), ev = (k, ...a) => [S.q, i, k, ...a], far = d[p.at], here = nodes[p.at];
+  const others = [0, 1, 2, 3].filter(k => k !== i);
   if (S.phase === 'turn') {
-    if (!p.used && (lv > 1 || luck(S, 'card') < (lv ? 0.65 : 0.3))) {
-      const far = d[p.at], others = [0, 1, 2, 3].filter(k => k !== i), rich = others.slice().sort((a, b) => assets(S, b) - assets(S, a))[0], near = others.slice().sort((a, b) => d[S.seats[a].at] - d[S.seats[b].at])[0];
-      const at = key => p.cards.indexOf(CI[key]), has = key => at(key) >= 0;
+    if (!p.used && p.cards.length && (lv > 1 || luck(S, 'card') < (lv ? 0.65 : 0.3))) {
+      const rich = others.slice().sort((a, b) => assets(S, b) - assets(S, a))[0], near = others.slice().sort((a, b) => d[S.seats[a].at] - d[S.seats[b].at])[0], nf = S.seats[near];
+      const at = key => p.cards.indexOf(CI[key]), has = key => at(key) >= 0, air = M.airports.filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0];
       if (has('mallet')) return ev('c', at('mallet'));
+      if (has('lot')) return ev('c', at('lot'));
+      if (has('bag') && p.cards.length <= handMax(p) - 1) return ev('c', at('bag'));
       if (has('hat')) return ev('c', at('hat'));
-      if (S.tanuki === i && has('leaf')) return ev('c', at('leaf'), rich);
+      if (has('bonus') && income(S, i) >= 3000) return ev('c', at('bonus'));
+      if (S.tanuki === i && has('leaf') && !S.seats[rich].shield) return ev('c', at('leaf'), rich);
+      if (S.tanuki === i && has('lantern')) return ev('c', at('lantern'));
+      if (has('ring') && S.fairy !== i && (S.tanuki === i || lv > 0)) return ev('c', at('ring'));
+      if (has('full') && S.mi >= 9 && !p.boost && income(S, i) >= 2000) return ev('c', at('full'));
+      if (has('gate') && far >= 7) return ev('c', at('gate'));
       if (has('just') && far >= 1 && far <= 6) return ev('c', at('just'), far);
-      if (has('bell') && lv > 0 && far - d[S.seats[near].at] >= 8) return ev('c', at('bell'), near);
+      if (has('roulette') && far >= 22 && d[nf.at] < far - 6) return ev('c', at('roulette'));
+      if (has('bell') && lv > 0 && far - d[nf.at] >= 8) return ev('c', at('bell'), near);
       if (has('balloon') && far >= 11) return ev('c', at('balloon'));
+      if (has('dream') && far - d[GATE] >= 10) return ev('c', at('dream'));
+      if (has('home') && far - d[START] >= 10) return ev('c', at('home'));
+      if (has('tour') && S.fest && !S.fest.got[i] && far - d[S.fest.node] >= 6) return ev('c', at('tour'));
+      if (has('sky') && air != null && far - d[air] >= 10) return ev('c', at('sky'));
+      if (has('five') && far >= 14) return ev('c', at('five'));
       if (has('three') && far >= 9) return ev('c', at('three'));
       if (has('two') && far >= 6) return ev('c', at('two'));
-      if (has('turtle') && lv > 0 && !S.seats[near].slow && d[S.seats[near].at] < far) return ev('c', at('turtle'), near);
-      if (has('half') && lv > 0 && !p.half) return ev('c', at('half'));
+      if (has('rocket') && far >= 26) return ev('c', at('rocket'));
+      if (has('hour') && far <= 12) return ev('c', at('hour'));
+      if (lv > 0) {
+        if (has('turtle') && !nf.slow && d[nf.at] < far) return ev('c', at('turtle'), near);
+        if (has('sleep') && !nf.rest && d[nf.at] < far && d[nf.at] <= 10) return ev('c', at('sleep'), near);
+        if (has('lost') && d[nf.at] <= 6 && d[nf.at] < far) return ev('c', at('lost'), near);
+        if (has('whistle') && lv > 1 && far >= 12 && d[nf.at] <= 5) return ev('c', at('whistle'));
+        const cardy = others.filter(k => S.seats[k].cards.length).sort((a, b) => S.seats[b].cards.length - S.seats[a].cards.length)[0];
+        if (has('cat') && cardy != null && p.cards.length <= handMax(p) - 1) return ev('c', at('cat'), cardy);
+        const wallet = others.slice().sort((a, b) => S.seats[b].money - S.seats[a].money)[0];
+        if (has('magnet') && S.seats[wallet].money >= 10000) return ev('c', at('magnet'), wallet);
+        if (has('half') && !p.half && !p.free) return ev('c', at('half'));
+        if (has('free') && !p.free) return ev('c', at('free'));
+        if (has('reform') && !p.reform && count(S, i) > 0) return ev('c', at('reform'));
+        if (has('copy') && p.cards.length >= 2 && p.cards.length < handMax(p)) { const best = p.cards.map((c, k) => [CARDS[c].price, k]).filter(x => x[1] !== at('copy')).sort((a, b) => b[0] - a[0] || a[1] - b[1])[0]; if (best) return ev('c', at('copy'), best[1]); }
+        if (has('take') && lv > 1 && p.money >= 30000 && props.some(q => S.owner[q.id] >= 0 && S.owner[q.id] !== i && value(S, q.id) <= p.money * 0.6)) return ev('c', at('take'));
+      }
+    }
+    if (lv > 0 || luck(S, 'ride') < 0.35) {             // 遠い時は、飛行機や新幹線に乗る
+      if (here.air && p.money >= fare(S, 'air') * 3 && far >= 18) { const a = M.airports.filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0]; if (far - d[a] >= 12) return ev('f'); }
+      if (here.shin && p.money >= fare(S, 'shin') * 2 && far >= 8 && M.shinReach(p.at, 3).some(o => far - d[o.to] >= 6)) return ev('x');
     }
     return ev('r');
   }
   if (S.phase === 'move') {
     const score = o => {
       const n = nodes[o.to]; let v = o.to === S.dest ? 1e6 : -d[o.to] * 100;
-      if (n.type === 'b') v += 90; else if (n.type === 'r') v -= p.cards.includes(CI.charm) ? 0 : 110; else if (n.type === 'c') v += p.cards.length < HAND ? 120 : 20;
-      else if (lv > 0) { const free = n.props.filter(x => S.owner[x] === -1 && props[x].price <= p.money); v += lv > 1 ? Math.min(330, free.reduce((a, x) => a + props[x].price * props[x].rate / 3000, 0) + (free.length && free.length === n.props.length && free.reduce((a, x) => a + props[x].price, 0) <= p.money ? 150 : 0)) : Math.min(120, free.length * 40); if (n.shop) v += 30; }
+      if (S.traps[o.to]) v -= 150; else if (n.type === 'b') v += 90; else if (n.type === 'r') v -= p.cards.includes(CI.charm) ? 0 : 110; else if (n.type === 'c') v += p.cards.length < handMax(p) ? 120 : 20; else if (n.type === 'q') v += n.dream ? 110 : 60; else if (n.type === 'g') v += 100;
+      else if (lv > 0) { const free = n.props.filter(x => S.owner[x] === -1 && props[x].price <= p.money); v += lv > 1 ? Math.min(330, free.reduce((a, x) => a + props[x].price * props[x].rate / 3000, 0) + (free.length && free.length === n.props.length && free.reduce((a, x) => a + props[x].price, 0) <= p.money ? 150 : 0)) : Math.min(120, free.length * 40); if (n.shop) v += 30; if (!p.stamps[o.to]) v += 40; if (S.fest && S.fest.node === o.to && !S.fest.got[i]) v += 250; }
       if (S.tanuki === i && o.path.slice(1).some(x => S.seats.some((q, k) => k !== i && q.at === x))) v += 260;
       else if (lv > 1 && S.tanuki >= 0 && S.tanuki !== i && dist(S.seats[S.tanuki].at)[o.to] <= 3) v -= 80;
       return v + luck(S, 'm' + o.to) * (lv === 0 ? 520 : lv === 1 ? 240 : 10);
@@ -265,14 +610,28 @@ function think(S, i) {
     return ev('m', best.to);
   }
   if (S.phase === 'shop') {
-    const st = nodes[p.at], free = st.props.filter(x => S.owner[x] === -1 && price(S, i, x) <= p.money);
+    const st = here, free = st.props.filter(x => S.owner[x] === -1 && price(S, i, x) <= p.money);
     const keep = lv === 0 ? Math.floor(p.money * 0.5) : 500;
-    const value = x => { const pr = props[x], left = st.props.filter(y => S.owner[y] !== i).length; return pr.rate * 100 + Math.min(3000, pr.price / 100) + (st.props.every(y => S.owner[y] === -1 || S.owner[y] === i) ? 4000 / left : 0) + luck(S, 'b' + x) * (lv === 2 ? 100 : 5000); };
-    const ok = free.filter(x => lv === 2 || p.money - price(S, i, x) >= keep).sort((a, b) => value(b) - value(a));
+    const worthIt = x => { const pr = props[x], left = st.props.filter(y => S.owner[y] !== i).length; return pr.rate * 100 + Math.min(3000, pr.price / 100) + (pr.who === p.char ? 3000 : 0) + (st.props.every(y => S.owner[y] === -1 || S.owner[y] === i) ? 4000 / left : 0) + luck(S, 'b' + x) * (lv === 2 ? 100 : 5000); };
+    const ok = free.filter(x => lv === 2 || p.money - price(S, i, x) >= keep).sort((a, b) => worthIt(b) - worthIt(a) || a - b);
     if (ok.length && (lv > 0 || luck(S, 'buy' + p.money) < 0.7)) return ev('b', ok[0]);
-    if (lv > 0 && st.shop && p.cards.length < 3 && p.money > 12000) { const l = shopCards().filter(c => CARDS[c].price <= p.money / 4); if (l.length) return ev('B', l[Math.floor(luck(S, 'B' + p.cards.length) * l.length)]); }
+    if (lv > 0) {                                    // 買える物がなくなったら、増築する
+      const up = st.props.filter(x => S.owner[x] === i && S.lv[x] < 2 && upCost(S, i, x) <= p.money - (lv === 2 ? 1500 : 4000)).sort((a, b) => props[b].rate - props[a].rate || a - b);
+      if (up.length && !st.props.some(x => S.owner[x] === -1 && props[x].price <= p.money * 1.5)) return ev('u', up[0]);
+      if (st.shop && p.cards.length < 4 && p.money > 12000) { const l = shopCards(S, p.at).filter(c => cardPrice(S, i, c) <= p.money / 4); if (l.length) return ev('B', l[Math.floor(luck(S, 'B' + p.cards.length) * l.length)]); }
+    }
     return ev('e');
   }
+  if (S.phase === 'pick') {
+    const a = S.ask, r = luck(S, 'k' + a.kind);
+    if (a.kind === 'box') return ev('k', lv > 0 || r < 0.6 ? 0 : 1);
+    if (a.kind === 'wish') return ev('k', props.some(x => S.owner[x.id] === i && S.lv[x.id] < 2 && x.price >= 20000) ? 2 : r < 0.6 ? 0 : 1);
+    if (a.kind === 'chest') return ev('k', Math.floor(r * 3));
+    if (a.kind === 'hl') { const safe = a.cur <= 4 || a.cur >= 10; if (a.n >= (lv === 0 ? 4 : 2) && !(safe && a.n < 4)) return ev('k', 2); if (a.n >= 1 && !safe && r < 0.5) return ev('k', 2); return ev('k', a.cur <= 7 ? 0 : 1); }
+    if (a.kind === 'take') return ev('k', 0);
+    return ev('k', 0);
+  }
+  if (S.phase === 'game') return ev('g', lv === 2 ? 55 + Math.floor(luck(S, 'g') * 46) : lv === 1 ? 35 + Math.floor(luck(S, 'g') * 62) : 10 + Math.floor(luck(S, 'g') * 80));
   return null;
 }
 function auto(S) {
@@ -281,5 +640,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, think, options, CARDS, CI, HAND, fmt, assets, worth, income, rank, mono, price, shopCards, month, FUKUI };
+root.TETSU = { start, apply, auto, think, options, CARDS, CI, HAND, SKILL, STAMP_AT, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);
