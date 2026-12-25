@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 10, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? '/api' : API_WEB;
+const VER = 11, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -15,7 +15,7 @@ const money = v => fmt(v).replace(/円$/, ''), MONTHS = [4, 5, 6, 7, 8, 9, 10, 1
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 保存できなくても遊べる */ } };
 const newId = () => { const a = new Uint32Array(2); crypto.getRandomValues(a); return a[0].toString(36) + a[1].toString(36); };
 const NARABI = [0, 1, 3, 4, 2, 5, 6];   // キャラ選びで並べる順（番号そのものは保存と通信に使うので変えない）
-const P = Object.assign({ id: newId(), name: '', char: 0, bgm: true, se: true, fast: false, full: true, years: 1, level: 1 }, load('aosu_me', {}));
+const P = Object.assign({ id: newId(), name: '', char: 0, bgm: true, se: true, speed: 0, full: true, years: 1, level: 1 }, load('aosu_me', {}));
 if (DEV) { const q = new URLSearchParams(location.search); if (q.get('id')) { P.id = q.get('id'); P.name = q.get('id'); P.char = +(q.get('char') || 0); P.test = true; P.full = false; } }   // 手元の確認：1台で何人分もまねる
 if (!P.name) { try { P.name = (localStorage.getItem('aoringo_name_v1') || '').trim().slice(0, 8); } catch (e) { /* なし */ } }
 const save = () => { if (!P.test) store('aosu_me', P); }; save();
@@ -107,7 +107,7 @@ function music() {
 }
 
 // ---------- 部屋と旅 ----------
-let room = ROOM.fresh(), pos = 0, pred = [], screen = 'title', me = -1, sentQ = -1, pick = null, waitKey = '', waitAt = 0, thinkQ = '', thinkAt = 0, key = '', lobbyKey = '', shopHidden = false, finShown = false;
+let room = ROOM.fresh(), pos = 0, pred = [], screen = 'title', me = -1, sentQ = -1, sentN = -1, sentT = 0, pick = null, pickAt = 0, waitKey = '', waitAt = 0, thinkQ = '', thinkAt = 0, key = '', lobbyKey = '', shopHidden = false, finShown = false;
 const link = new ROOM.Link(API, { log: () => { if (link.local && link.log.some(e => e[0] === 'S')) store(SOLO, finished() ? null : { at: Date.now(), v: VER, log: link.log }); }, net: (ok, why) => { $('net').classList.toggle('on', !ok); if (why === 'room') { toast('この部屋は、もう片付けられました'); leave(); } } });
 const S = () => room.S, finished = () => !!(S() && S().phase === 'over'), mySeat = () => S() ? S().seats.findIndex(s => s.id === P.id) : -1;
 const label = i => { const x = S().seats[i]; return x.cpu ? CAST[x.char].name : x.name; };
@@ -121,44 +121,49 @@ function syncV() {
   V.tok = s.seats.map(p => { const n = M.nodes[p.at]; return { x: n.x, y: n.y, char: p.char, lift: 0, moving: false, at: p.at, ride: rideAt(p.at) }; });
   V.money = s.seats.map(p => p.money); V.dest = s.dest; V.tanuki = s.tanuki; V.fairy = s.fairy; V.shield = s.seats.map(p => p.shield > 0); V.rest = s.seats.map(p => p.rest > 0); V.actor = s.turn; V.mi = s.mi; V.year = s.year; V.path = null; V.big = false; key = '';
 }
+// 表示の速さ：みんなで遊ぶ時は全員同じ（ふつう）。ひとり旅の時だけ選べる。hold＝表示で止める時間の倍率、quick＝動きも速くする。move の付いた演出＝コマが動くもの（止めている表示ではない）
+const SPEEDS = ['ふつう', 'はやい', 'とてもはやい'], SPEED_NOTE = ['お知らせはタップで進む', 'お知らせは自動で進む', '動きも速い'], speed = () => link.local ? clamp(P.speed | 0, 0, 2) : 0, hold = () => [2, 1, 0.5][speed()], quick = () => speed() === 2;
+// タップで次へ（速さが「ふつう」の時）。2＝自分宛てのお知らせ：タップするまで出したまま。1＝みんなに関わる大きなお知らせ：ひとり旅はタップするまで、みんなで遊ぶ時は12秒で自動
+let tapWait = 0; const tapMode = () => { const s = S(); return speed() === 0 && !!s && me >= 0 && !s.seats[me].away; };
 let steps = [], cur = null;
 const busy = () => !!cur || steps.length > 0;
-function clearSteps() { steps = []; cur = null; V.path = null; V.floats = []; dice = null; banner(null); HANABI.stop(); }
+function clearSteps(keep) { const hold = keep && cur && cur.wait && cur.tap === 2 ? cur : null; steps = []; cur = hold; V.path = null; V.floats = []; dice = null; if (!hold) banner(null); HANABI.stop(); }   // keep＝自分宛ての「タップで次へ」の札は、出したままにする
 function step(o) { steps.push(o); }
 function tickSteps() {
   const t = now();
-  if (!cur) { cur = steps.shift(); if (!cur) return; cur.t0 = t; cur.d = (cur.dur || 0) * (P.fast ? 0.5 : 1); if (cur.start) cur.start(); key = ''; }
+  if (!cur) { cur = steps.shift(); if (!cur) return; cur.t0 = t; cur.d = (cur.dur || 0) * (cur.move ? (quick() ? 0.5 : 1) : hold()); cur.wait = !!cur.tap && tapMode(); if (cur.wait) cur.d = cur.tap === 2 || link.local ? Infinity : Math.max(cur.d, 12000); if (cur.start) cur.start(); key = ''; }
+  if (cur.wait && cur.d === Infinity && !tapMode()) cur.d = 0;   // 待っている間に「おまかせ」に変わったら、止めたままにしない
   const u = cur.d ? clamp((t - cur.t0) / cur.d, 0, 1) : 1; if (cur.update) cur.update(u);
   if (u >= 1) { const c = cur; cur = null; if (c.end) c.end(); if (!steps.length) syncV(); key = ''; }
 }
 function skipStep() { if (cur && cur.skip !== false && now() - cur.t0 > 250) { cur.d = 0; return true; } return false; }
 const floatAt = (i, text, col) => { const p = V.tok[i]; V.floats.push({ x: p.x, y: p.y, text, col, t0: now() }); V.floats = V.floats.slice(-6); };
 const nearby = i => { V.actor = i; if (camMode !== 'all') camMode = 'follow'; };
-const banStep = (o, dur, before) => step({ dur, start: () => { if (before) before(); banner(o); }, end: () => banner(null) });
+const banStep = (o, dur, before) => step({ dur, tap: tapWait, start: () => { if (before) before(); banner(o); }, end: () => banner(null) });
 const TONE = { good: '#8fe06a', bad: '#ff8fa8', odd: '#c79aff' };
 
 // 起きたことを、順番に絵と音にする
 function show() {
-  const s = S(); if (!s) return; me = mySeat(); const mine = i => i === me && !s.seats[i].away, ch = i => s.seats[i].char, pn = id => M.props[id].name, sn = id => M.nodes[id].name;
+  const s = S(); if (!s) return; me = mySeat(); const mine = i => i >= 0 && i === me && !s.seats[i].away, ch = i => s.seats[i].char, pn = id => M.props[id].name, sn = id => M.nodes[id].name;
   for (const o of s.out) {
-    const c = o.s != null ? CAST[ch(o.s)] : null, who = o.s != null ? label(o.s) : '';
+    const c = o.s != null ? CAST[ch(o.s)] : null, who = o.s != null ? label(o.s) : ''; tapWait = mine(o.s) || mine(o.to) || (o.e === 'takeover' && mine(o.from)) ? 2 : o.s == null || o.e === 'arrive' || o.e === 'tanuki' ? 1 : 0;
     if (o.e === 'begin') banStep({ title: '出発進行！', text: `${s.cfg.years}年の旅がはじまります。\nみんな、福井駅からスタートです。`, char: ch(0), mv: 'wave' }, 2600, () => { snd.whistle(); });
-    else if (o.e === 'month') { const m = o.m, y = o.year; step({ dur: m === 4 ? 1600 : 700, start: () => { V.mi = (m + 8) % 12; V.year = y; if (m === 4) banner({ title: `${y}年目のはじまり`, text: y === s.cfg.years ? 'いよいよ最後の1年です！' : '4月です。今年も旅に出よう。', color: '#b8f27a' }); else toast(`${m}月になりました`); }, end: () => banner(null) }); }
-    else if (o.e === 'dest') { const n = M.nodes[o.node]; step({ dur: 2200, start: () => { V.dest = o.node; camMode = 'dest'; banner({ title: o.why ? `目的地が「${n.name}」に変わった！` : `次の目的地は「${n.name}」！`, text: `${n.area}　一番のりの賞金 ${fmt(S().bonus)}`, color: '#ff5f8d' }); snd.dest(); }, end: () => { banner(null); camMode = 'follow'; } }); }
+    else if (o.e === 'month') { const m = o.m, y = o.year; step({ dur: m === 4 ? 1600 : 700, tap: m === 4 ? 1 : 0, start: () => { V.mi = (m + 8) % 12; V.year = y; if (m === 4) banner({ title: `${y}年目のはじまり`, text: y === s.cfg.years ? 'いよいよ最後の1年です！' : '4月です。今年も旅に出よう。', color: '#b8f27a' }); else toast(`${m}月になりました`); }, end: () => banner(null) }); }
+    else if (o.e === 'dest') { const n = M.nodes[o.node]; step({ dur: 2200, tap: 1, start: () => { V.dest = o.node; camMode = 'dest'; banner({ title: o.why ? `目的地が「${n.name}」に変わった！` : `次の目的地は「${n.name}」！`, text: `${n.area}　一番のりの賞金 ${fmt(S().bonus)}`, color: '#ff5f8d' }); snd.dest(); }, end: () => { banner(null); camMode = 'follow'; } }); }
     else if (o.e === 'roll') step({ dur: 1150, start: () => { nearby(o.s); dice = { vals: o.dice, t0: now(), shin: o.shin }; snd.dice(); }, update: u => { if (u > 0.62 && dice && !dice.done) { dice.done = true; snd.stop(); } }, end: () => { dice = null; } });
-    else if (o.e === 'walk') { const p = o.path, n = p.length - 1; if (!n) continue; let last = 0, horn = false; step({ dur: Math.min(3200, 190 * n), skip: false, start: () => { nearby(o.s); V.path = p; V.tok[o.s].moving = true; }, update: u => { const f = u * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); q.lift = Math.sin(v * Math.PI) * 9; q.ride = a.cruise || b.cruise ? 'ship' : null; if (q.ride && !horn) { horn = true; snd.ship(); } if (Math.floor(f) > last) { last = Math.floor(f); snd.step(last); } }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.lift = 0; q.moving = false; q.ride = rideAt(p[n]); V.path = null; } }); }
-    else if (o.e === 'ride') { const p = o.path, n = p.length - 1; step({ dur: Math.min(2600, 800 + 420 * n), skip: false, start: () => { nearby(o.s); snd.shin(); V.path = p; const q = V.tok[o.s]; q.moving = true; q.ride = 'train'; }, update: u => { const e = u * u * (3 - 2 * u), f = e * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.moving = false; q.ride = null; V.path = null; } }); }
+    else if (o.e === 'walk') { const p = o.path, n = p.length - 1; if (!n) continue; let last = 0, horn = false; step({ move: true, dur: Math.min(3200, 190 * n), skip: false, start: () => { nearby(o.s); V.path = p; V.tok[o.s].moving = true; }, update: u => { const f = u * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); q.lift = Math.sin(v * Math.PI) * 9; q.ride = a.cruise || b.cruise ? 'ship' : null; if (q.ride && !horn) { horn = true; snd.ship(); } if (Math.floor(f) > last) { last = Math.floor(f); snd.step(last); } }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.lift = 0; q.moving = false; q.ride = rideAt(p[n]); V.path = null; } }); }
+    else if (o.e === 'ride') { const p = o.path, n = p.length - 1; step({ move: true, dur: Math.min(2600, 800 + 420 * n), skip: false, start: () => { nearby(o.s); snd.shin(); V.path = p; const q = V.tok[o.s]; q.moving = true; q.ride = 'train'; }, update: u => { const e = u * u * (3 - 2 * u), f = e * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.moving = false; q.ride = null; V.path = null; } }); }
     else if (o.e === 'board') step({ dur: 500, start: () => { nearby(o.s); toast(o.k === 'gate' ? 'どこでも改札がひらいた！' : `${who}さんは 飛行機に乗ります`); } });
-    else if (o.e === 'fly') { const kind = o.k === 'air' || o.k === 'sky' ? 'plane' : o.k === 'gate' ? null : 'balloon'; step({ dur: kind === 'plane' ? 2000 : 1500, start: () => { nearby(o.s); (kind === 'plane' ? snd.jet : o.k === 'gate' ? snd.magic : snd.fly)(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; q.ride = kind; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 130; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; q.ride = null; } }); }
-    else if (o.e === 'swap') step({ dur: 1300, start: () => { nearby(o.s); snd.fly(); for (const i of [o.s, o.to]) V.tok[i].from = { x: V.tok[i].x, y: V.tok[i].y }; }, update: u => { for (const [i, j] of [[o.s, o.to], [o.to, o.s]]) { const q = V.tok[i], b = V.tok[j].from; q.x = mix(q.from.x, b.x, u); q.y = mix(q.from.y, b.y, u); q.lift = Math.sin(u * Math.PI) * 90; } }, end: () => { for (const i of [o.s, o.to]) V.tok[i].lift = 0; } });
-    else if (o.e === 'money') { const why = o.why, v = o.v; if (!v) continue; step({ dur: why === 'blue' || why === 'red' ? 900 : why === 'give' || why === 'news' ? 140 : 450, start: () => { V.money[o.s] += v; floatAt(o.s, (v >= 0 ? '+' : '') + money(v), v >= 0 ? '#8ff0ff' : '#ff9db4'); if (['blue', 'mallet', 'gift', 'hat', 'rally', 'lot'].includes(why)) { if (v >= 10000) snd.bigplus(); else if (v > 0) snd.plus(); else snd.minus(); } else if (why === 'red') snd.minus(); else if (why === 'fare') { snd.buy(); toast(`運賃 ${fmt(-v)} をはらいました`); } if (why === 'full') toast('カードが持ちきれないので、お金になりました'); key = ''; } }); }
+    else if (o.e === 'fly') { const kind = o.k === 'air' || o.k === 'sky' ? 'plane' : o.k === 'gate' ? null : 'balloon'; step({ move: true, dur: kind === 'plane' ? 2000 : 1500, start: () => { nearby(o.s); (kind === 'plane' ? snd.jet : o.k === 'gate' ? snd.magic : snd.fly)(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; q.ride = kind; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 130; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; q.ride = null; } }); }
+    else if (o.e === 'swap') step({ move: true, dur: 1300, start: () => { nearby(o.s); snd.fly(); for (const i of [o.s, o.to]) V.tok[i].from = { x: V.tok[i].x, y: V.tok[i].y }; }, update: u => { for (const [i, j] of [[o.s, o.to], [o.to, o.s]]) { const q = V.tok[i], b = V.tok[j].from; q.x = mix(q.from.x, b.x, u); q.y = mix(q.from.y, b.y, u); q.lift = Math.sin(u * Math.PI) * 90; } }, end: () => { for (const i of [o.s, o.to]) V.tok[i].lift = 0; } });
+    else if (o.e === 'money') { const why = o.why, v = o.v; if (!v) continue; step({ dur: why === 'blue' || why === 'red' ? (mine(o.s) ? 350 : 900) : why === 'give' || why === 'news' ? 140 : 450, start: () => { V.money[o.s] += v; floatAt(o.s, (v >= 0 ? '+' : '') + money(v), v >= 0 ? '#8ff0ff' : '#ff9db4'); if (['blue', 'mallet', 'gift', 'hat', 'rally', 'lot'].includes(why)) { if (v >= 10000) snd.bigplus(); else if (v > 0) snd.plus(); else snd.minus(); } else if (why === 'red') snd.minus(); else if (why === 'fare') { snd.buy(); toast(`運賃 ${fmt(-v)} をはらいました`); } if (why === 'full') toast('カードが持ちきれないので、お金になりました'); key = ''; } }); if (mine(o.s) && (why === 'blue' || why === 'red')) banStep(v >= 0 ? { title: '青マス！', text: `${fmt(v)} もらいました。`, char: ch(o.s), mv: 'cheer', color: '#6fc8ff' } : { title: '赤マス…', text: `${fmt(-v)} はらいました。`, char: ch(o.s), mv: 'cry', color: '#ff8fa8' }, 1300); }
     else if (o.e === 'blue' || o.e === 'red' || o.e === 'full' || o.e === 'ask') continue;
     else if (o.e === 'card') { const d = E.CARDS[o.card]; if (mine(o.s)) banStep({ title: `「${d.name}」を手に入れた`, text: d.desc, color: '#ffc93c', card: true }, 2000, snd.card); else step({ dur: 800, start: () => { toast(`${who}さんは カードを手に入れた`); snd.card(); } }); }
     else if (o.e === 'use') { const d = E.CARDS[o.card]; banStep({ title: `${who}さんの「${d.name}」`, text: o.to >= 0 ? `相手：${label(o.to)}さん` : d.desc, color: '#ffc93c', char: ch(o.s), mv: 'point' }, 1700, () => { nearby(o.s); snd.card(); }); }
     else if (o.e === 'wiped') banStep({ title: '帳消しスタンプが効いた！', text: `${who}さんの借金 ${fmt(o.v)} が、0になりました。`, art: 'stamp', color: '#b8f27a' }, 2000, () => { nearby(o.s); snd.stamp(); snd.good(); });
     else if (o.e === 'guard') banStep({ title: 'りんごのお守りが光った！', text: `${who}さんは守られました。`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1800, snd.card);
-    else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ dur: 3800, start: () => { nearby(o.s); cue('star', 7 * (P.fast ? 0.5 : 1)); snd.win(); HANABI.start({ level: 1, fast: P.fast, calm, col: c.col, cast: s.seats.map((x, i) => ({ char: x.char, win: i === o.s })), title: `${n.name}に一番のり！`, up: snd.up, bang: snd.bang }); }, update: () => {}, end: () => { HANABI.stop(); } }); banStep({ title: `${who}さん、${n.name}にとうちゃく！`, text: `${c.name}「${WORDS.arrive[ch(o.s)]}」\n賞金 ${fmt(o.v)}`, char: ch(o.s), mv: 'jump' }, 2800); }
-    else if (o.e === 'tanuki') { const from = o.from; step({ dur: 2600, start: () => { V.tanuki = o.s; nearby(o.s); banner({ title: `影の大王が ${who}さんに！`, text: (from >= 0 ? 'うつされちゃった！\n' : '目的地からいちばん遠いので…\n') + `${c.name}「${WORDS.tanuki[ch(o.s)]}」`, tanuki: true, color: '#a55cff' }); kingShow(false); snd.tanuki(); }, end: () => banner(null) }); }
+    else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ move: true, dur: 3800, start: () => { nearby(o.s); cue('star', 7 * (quick() ? 0.5 : 1)); snd.win(); HANABI.start({ level: 1, fast: quick(), calm, col: c.col, cast: s.seats.map((x, i) => ({ char: x.char, win: i === o.s })), title: `${n.name}に一番のり！`, up: snd.up, bang: snd.bang }); }, update: () => {}, end: () => { HANABI.stop(); } }); banStep({ title: `${who}さん、${n.name}にとうちゃく！`, text: `${c.name}「${WORDS.arrive[ch(o.s)]}」\n賞金 ${fmt(o.v)}`, char: ch(o.s), mv: 'jump' }, 2800); }
+    else if (o.e === 'tanuki') { const from = o.from; step({ dur: 2600, tap: mine(o.s) ? 2 : 1, start: () => { V.tanuki = o.s; nearby(o.s); banner({ title: `影の大王が ${who}さんに！`, text: (from >= 0 ? 'うつされちゃった！\n' : '目的地からいちばん遠いので…\n') + `${c.name}「${WORDS.tanuki[ch(o.s)]}」`, tanuki: true, color: '#a55cff' }); kingShow(false); snd.tanuki(); }, end: () => banner(null) }); }
     else if (o.e === 'kingHome') banStep({ title: '影の大王は 帰っていった', text: `${who}さん、ほっとひと安心。`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1700, () => { V.tanuki = -1; snd.good(); });
     else if (o.e === 'block') banStep(o.k === 'lantern' ? { title: '影よけランタンが光った！', text: `大王は、${who}さんに近よれません。`, art: 'lantern', color: '#ffd45a' } : { title: '青りんごの精が守ってくれた！', text: `大王を追いはらって、精は帰っていきました。`, art: 'fairy', color: '#b8f27a' }, 2000, () => { nearby(o.s); if (o.k === 'fairy') V.fairy = -1; snd.fairy(); });
     else if (o.e === 'prank') {
@@ -179,25 +184,25 @@ function show() {
     else if (o.e === 'hl') banStep(o.stop ? { title: 'ここで やめた！', text: `賞金 ${fmt(o.pot)} をもらいます。`, art: 'coin', color: '#ffe27a' } : o.win ? { title: `次の数は ${o.next}！ 当たり！`, text: `賞金が ${fmt(o.pot)} になりました。` + (o.n >= 5 ? '\n5回連続！ 完全制覇です！' : ''), art: 'coin', color: '#8fe06a' } : { title: `次の数は ${o.next}… はずれ！`, text: '賞金は、なくなってしまいました。', char: ch(o.s), mv: 'cry', color: '#ff8fa8' }, 2000, () => { (o.stop || o.win ? snd.good : snd.bad)(); });
     else if (o.e === 'stop') banStep({ title: `ぴったり度 ${o.score}点！`, text: (o.score >= 95 ? 'かんぺきな停車です！' : o.score >= 80 ? 'おしい！ いい腕前です。' : o.score >= 50 ? 'まずまずの停車でした。' : 'ホームから はみ出しちゃった…') + `\n賞金 ${fmt(o.v)}`, art: 'train', color: '#8fd3ff' }, 2200, () => { nearby(o.s); (o.score >= 80 ? snd.good : snd.brake)(); });
     else if (o.e === 'lot') banStep({ title: ['ざんねん、はずれ…', '4等 当たり！', '2等 大当たり！', '1等！！ 超大当たり！！'][o.k], text: o.k ? '宝くじが当たりました。' : '参加賞のティッシュ代をもらいました。', art: 'coin', char: o.k ? null : ch(o.s), mv: 'cry', color: o.k ? '#ffe27a' : '#b9c4ff' }, 1900, () => { (o.k >= 2 ? snd.cheer : o.k ? snd.good : snd.bad)(); });
-    else if (o.e === 'steal') step({ dur: 900, start: () => { toast(`どろぼう猫が ${label(o.to)}さんの「${E.CARDS[o.card].name}」を とってきた`); snd.card(); } });
-    else if (o.e === 'lose') step({ dur: 900, start: () => { toast(`${who}さんは「${E.CARDS[o.card].name}」を なくしてしまった`); snd.bad(); } });
+    else if (o.e === 'steal') { if (mine(o.to)) banStep({ title: 'カードを とられた！', text: `${who}さんの どろぼう猫が、\n「${E.CARDS[o.card].name}」を持っていきました。`, char: ch(o.to), mv: 'cry', color: '#ff8fa8' }, 2000, snd.bad); else step({ dur: 900, start: () => { toast(`どろぼう猫が ${label(o.to)}さんの「${E.CARDS[o.card].name}」を とってきた`); snd.card(); } }); }
+    else if (o.e === 'lose') { if (mine(o.s)) banStep({ title: 'カードを なくした…', text: `「${E.CARDS[o.card].name}」を なくしてしまいました。`, char: ch(o.s), mv: 'cry', color: '#ff8fa8' }, 2000, snd.bad); else step({ dur: 900, start: () => { toast(`${who}さんは「${E.CARDS[o.card].name}」を なくしてしまった`); snd.bad(); } }); }
     else if (o.e === 'stamp') { if (mine(o.s)) step({ dur: 500, start: () => { floatAt(o.s, 'スタンプ！', '#ff9db4'); toast(`${sn(o.st)}駅のスタンプを押しました（${o.n}こめ）`); snd.stamp(); } }); }
     else if (o.e === 'rally') banStep({ title: `駅スタンプ ${o.n}こ 達成！`, text: `${who}さんに ごほうび。\n+${fmt(o.v)} と、カード1枚`, art: 'stamp', color: '#ff8fa8' }, 2200, () => { nearby(o.s); snd.cheer(); });
     else if (o.e === 'region') banStep({ title: `${o.area}を 制覇！`, text: `${who}さんは、${o.area}の駅を ぜんぶ回りました。\nごほうび +${fmt(o.v)}`, char: ch(o.s), mv: 'spin', color: '#ffe27a' }, 2600, () => { nearby(o.s); snd.mono(); });
-    else if (o.e === 'again') banStep({ title: 'もう1回！', text: `${who}さんの番が、もう一度きます。`, char: ch(o.s), mv: 'jump' }, 1300, () => { nearby(o.s); snd.good(); });
-    else if (o.e === 'rest') step({ dur: 800, start: () => { nearby(o.s); toast(`${who}さんは 1回休みです`); snd.sleep(); } });
+    else if (o.e === 'again') { tapWait = 0; banStep({ title: 'もう1回！', text: `${who}さんの番が、もう一度きます。`, char: ch(o.s), mv: 'jump' }, 1300, () => { nearby(o.s); snd.good(); }); }
+    else if (o.e === 'rest') { if (mine(o.s)) banStep({ title: '1回休み', text: 'この番は おやすみです。', char: ch(o.s), mv: 'cry', color: '#b9a8ff' }, 1300, () => { nearby(o.s); snd.sleep(); }); else step({ dur: 800, start: () => { nearby(o.s); toast(`${who}さんは 1回休みです`); snd.sleep(); } }); }
     else if (o.e === 'eco') step({ dur: 500, start: () => { if (!o.v) toast('景気が ふつうにもどりました'); snd.eco(o.v >= 0); key = ''; } });
-    else if (o.e === 'fest') { const n = M.nodes[o.node], m = o.kind === 'm'; step({ dur: 3400, start: () => { V.look = o.node; camMode = 'look'; banner({ title: m ? `${n.name}で 青りんごのライブ！` : `${n.name}で 夢のパレード！`, text: `3か月のあいだ、${n.name}駅に止まると\nごほうびとカードがもらえます。` + o.ch.map(([i, v]) => `\n${label(i)}さん チケットの売り上げ +${money(v)}`).join(''), art: m ? 'note' : 'wand', color: m ? '#8fe06a' : '#ffb0ec' }); snd.cheer(); }, end: () => { banner(null); camMode = 'follow'; } }); }
+    else if (o.e === 'fest') { const n = M.nodes[o.node], m = o.kind === 'm'; step({ dur: 3400, tap: 1, start: () => { V.look = o.node; camMode = 'look'; banner({ title: m ? `${n.name}で 青りんごのライブ！` : `${n.name}で 夢のパレード！`, text: `3か月のあいだ、${n.name}駅に止まると\nごほうびとカードがもらえます。` + o.ch.map(([i, v]) => `\n${label(i)}さん チケットの売り上げ +${money(v)}`).join(''), art: m ? 'note' : 'wand', color: m ? '#8fe06a' : '#ffb0ec' }); snd.cheer(); }, end: () => { banner(null); camMode = 'follow'; } }); }
     else if (o.e === 'festJoin') banStep({ title: o.kind === 'm' ? 'ライブに参加！' : 'パレードに参加！', text: `${who}さんは、会場で大もりあがり。\n+${fmt(o.v)} と、カード1枚`, char: ch(o.s), mv: 'dance' }, 2400, () => { nearby(o.s); cue('live', 5); snd.cheer(); });
     else if (o.e === 'festEnd') step({ dur: 300, start: () => toast('ライブ・パレードの期間が おわりました') });
     else if (o.e === 'sprint') banStep({ title: 'ラストスパート！', text: `最後の3か月は、目的地の賞金が2倍！\nいまの賞金 ${fmt(o.v)}`, color: '#ff5f8d', art: 'train' }, 2600, snd.sprint);
-    else if (o.e === 'lv') step({ dur: 800, start: () => { toast(`「${pn(o.id)}」が 大きくなりました${stars(o.lv)}`); snd.lvup(); } });
-    else if (o.e === 'up') step({ dur: mine(o.s) ? 200 : 700, start: () => { V.money[o.s] -= o.cost; snd.lvup(); toast(`${who}さんが「${pn(o.id)}」を増築${stars(o.lv)}`); key = ''; } });
+    else if (o.e === 'lv') { if (mine(o.s)) banStep({ title: 'お店が 大きくなった！', text: `「${pn(o.id)}」${stars(o.lv)}`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1800, snd.lvup); else step({ dur: 800, start: () => { toast(`「${pn(o.id)}」が 大きくなりました${stars(o.lv)}`); snd.lvup(); } }); }
+    else if (o.e === 'up') step({ dur: mine(o.s) ? 0 : 700, start: () => { V.money[o.s] -= o.cost; snd.lvup(); toast(`${who}さんが「${pn(o.id)}」を増築${stars(o.lv)}`); key = ''; } });
     else if (o.e === 'takeover') banStep({ title: 'のっとり成立！', text: `${who}さんが ${label(o.from)}さんの\n「${pn(o.id)}」を ${fmt(o.v)} で買い取りました。`, char: ch(o.s), mv: 'point', color: '#ffc93c' }, 2400, snd.buy);
     else if (o.e === 'news') banStep({ title: o.title, text: (o.text + '\n' + (o.to != null ? `${label(o.to)}さんへ` : o.all ? '' : o.ch.map(([i, v]) => `${label(i)}さん ${v > 0 ? '+' : ''}${money(v)}`).join('\n'))).trim(), color: '#8fd3ff', char: o.art ? null : o.who, tanuki: o.art === 'king', mv: 'dance' }, 3200, snd.news);
     else if (o.e === 'forced') banStep({ title: 'お金がたりない！', text: `${who}さんは、物件${o.ids.length}つを半額で手放しました。\n${o.ids.slice(0, 4).map(pn).join('、')}${o.ids.length > 4 ? ' など' : ''}`, color: '#ff4d62', char: ch(o.s), mv: 'cry' }, 2600, snd.minus);
-    else if (o.e === 'buy') { const q = M.props[o.id]; step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${who}さんが「${q.name}」を買いました`); key = ''; } }); if (o.mono) banStep({ title: `${sn(q.st)}を独占！`, text: `${who}さんの収益が、この駅は2倍になります。`, char: ch(o.s), mv: 'cheer' }, 2400, snd.mono); }
-    else if (o.e === 'bought') step({ dur: mine(o.s) ? 150 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${who}さんが カードを買いました`); key = ''; } });
+    else if (o.e === 'buy') { const q = M.props[o.id]; step({ dur: mine(o.s) ? 0 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${who}さんが「${q.name}」を買いました`); key = ''; } }); if (o.mono) banStep({ title: `${sn(q.st)}を独占！`, text: `${who}さんの収益が、この駅は2倍になります。`, char: ch(o.s), mv: 'cheer' }, 2400, snd.mono); }
+    else if (o.e === 'bought') step({ dur: mine(o.s) ? 0 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${who}さんが カードを買いました`); key = ''; } });
     else if (o.e === 'shop') step({ dur: mine(o.s) ? 100 : 500, start: () => { nearby(o.s); shopHidden = false; } });
     else if (o.e === 'away') toast(who + 'さんは「おまかせ」中です');
     else if (o.e === 'back') toast(who + 'さんがもどりました');
@@ -209,10 +214,10 @@ function show() {
 }
 
 // ---------- 出来事を進める ----------
-const POPS = ['shop', 'hand', 'settle', 'fin', 'menu', 'help', 'ask'];
-function reset() { room = ROOM.fresh(); pos = 0; pred = []; sentQ = -1; pick = null; thinkQ = ''; finShown = false; shopHidden = false; clearSteps(); camMode = 'follow'; cam.ready = false; lastPhase = ''; for (const x of POPS) $(x).classList.remove('on'); }
-function catchUp() { while (pos < link.log.length) { if (S()) { let a; while ((a = E.auto(S()))) if (!E.apply(S(), a)) break; S().out = []; } ROOM.feed(room, link.log[pos++]); } if (S()) S().out = []; clearSteps(); syncV(); thinkQ = ''; key = ''; }
-function rebuild() { room = ROOM.fresh(); pos = 0; pred = []; catchUp(); sentQ = -1; pick = null; }
+const POPS = ['shop', 'hand', 'settle', 'fin', 'menu', 'help', 'ask', 'sure'];
+function reset() { room = ROOM.fresh(); pos = 0; pred = []; sentQ = -1; sentN = -1; pick = null; thinkQ = ''; finShown = false; shopHidden = false; clearSteps(); camMode = 'follow'; cam.ready = false; lastPhase = ''; for (const x of POPS) $(x).classList.remove('on'); }
+function catchUp() { while (pos < link.log.length) { if (S()) { let a; while ((a = E.auto(S()))) if (!E.apply(S(), a)) break; S().out = []; } ROOM.feed(room, link.log[pos++]); } if (S()) S().out = []; clearSteps(true); syncV(); thinkQ = ''; key = ''; }
+function rebuild() { room = ROOM.fresh(); pos = 0; pred = []; catchUp(); sentQ = -1; sentN = -1; pick = null; }
 function stamp(ev) { const s = S(); if (screen !== 'game' || !s) return; const i = s.seats.findIndex(x => x.id === ev[1]); if (i >= 0 && WORDS.stamps[ev[2]]) { toast(`${label(i)}：${WORDS.stamps[ev[2]]}`); floatAt(i, WORDS.stamps[ev[2]], '#fff36a'); snd.card(); } }
 function pump() {
   if (screen !== 'lobby' && screen !== 'game') return; const t = now();
@@ -222,7 +227,7 @@ function pump() {
   if (busy() || (document.hidden && link.local)) return;
   const s = S(), a = s && screen === 'game' ? E.auto(s) : null;
   if (a) {
-    const k = s.q + '/' + a[1] + '/' + a[2]; if (thinkQ !== k) { thinkQ = k; thinkAt = t + (a[2] === 'n' ? 0 : a[2] === 'e' || a[2] === 'b' || a[2] === 'u' ? 260 : a[2] === 'k' || a[2] === 'g' ? 1100 : 650) * (P.fast ? 0.4 : 1); }
+    const k = s.q + '/' + a[1] + '/' + a[2]; if (thinkQ !== k) { thinkQ = k; thinkAt = t + (a[2] === 'n' ? 0 : a[2] === 'e' || a[2] === 'b' || a[2] === 'u' ? 260 : a[2] === 'k' || a[2] === 'g' ? 1100 : 650) * (quick() ? 0.4 : 1); }
     if (t >= thinkAt) { if (E.apply(s, a)) show(); thinkQ = ''; }
   } else if (!pred.length && pos < link.log.length) { const ev = link.log[pos++]; if (ev[0] === 'M') stamp(ev); else { const had = !!S(); ROOM.feed(room, ev); if (!had && S()) begin(); if (S() && screen === 'game') show(); } }
 }
@@ -231,7 +236,7 @@ function act(ev, predict) {                          // 自分の操作。1人�
   if (predict && S() && !pred.length && pos >= link.log.length) { const c = S(); if (E.apply(c, ev)) { pred.push(ev); show(); } } link.send(ev);
 }
 function play(k, a, b) {
-  const s = S(); if (!s || me < 0 || busy()) return; const mark = s.q + '/' + k; if (sentQ === mark) return; const ev = [s.q, me, k]; if (a != null) ev.push(a); if (b != null) ev.push(b); sentQ = mark; pick = null; key = '';
+  const s = S(); if (!s || me < 0 || busy()) return; const mark = s.q + '/' + k; if (sentQ === mark || (sentN === s.q && now() - sentT < 6000)) return; sentN = s.q; sentT = now(); const ev = [s.q, me, k]; if (a != null) ev.push(a); if (b != null) ev.push(b); sentQ = mark; pick = null; key = '';
   act(ev, k !== 'n');
 }
 
@@ -255,8 +260,8 @@ function size() {
   key = ''; cam.ready = false;
 }
 addEventListener('resize', size); addEventListener('orientationchange', () => setTimeout(size, 250));
-const baseZ = () => clamp(Math.min(L.view[2], L.view[3]) / 330, 0.85, 1.6);
-const XS = M.nodes.map(n => n.x), YS = M.nodes.map(n => n.y), BOUND = [Math.min(...XS) - 70, Math.min(...YS) - 80, Math.max(...XS) + 130, Math.max(...YS) + 90];
+const baseZ = () => clamp(Math.min(L.view[2], L.view[3]) / 280, 1, 1.9);            // いつもの拡大率（版11で、すこし大きめに）
+const XS = M.nodes.map(n => n.x), YS = M.nodes.map(n => n.y), BOUND = [Math.min(...XS) - 240, Math.min(...YS) - 170, Math.max(...XS) + 420, Math.max(...YS) + 330];   // 全体図に入れる範囲：まわりの国（朝鮮半島・樺太・台湾）と北方領土まで
 function fit(ids, pad, max) {
   const xs = ids.map(i => M.nodes[i].x), ys = ids.map(i => M.nodes[i].y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: Math.min(max, (L.view[2] - pad) / Math.max(1, x1 - x0), (L.view[3] - pad) / Math.max(1, y1 - y0)) };
@@ -281,7 +286,7 @@ function camera(dt) {
 // ---------- さいころの絵 ----------
 let dice = null; const PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
 function drawDice() {
-  if (!dice) return; const u = clamp((now() - dice.t0) / (P.fast ? 350 : 700), 0, 1), n = dice.vals.length, z = Math.min(92 * UI, L.view[2] / (n + 1.2)), y = L.view[1] + L.view[3] * 0.4;
+  if (!dice) return; const u = clamp((now() - dice.t0) / (quick() ? 350 : 700), 0, 1), n = dice.vals.length, z = Math.min(92 * UI, L.view[2] / (n + 1.2)), y = L.view[1] + L.view[3] * 0.4;
   dice.vals.forEach((val, i) => {
     const x = L.view[0] + L.view[2] / 2 + (i - (n - 1) / 2) * z * 1.2, face = u < 1 ? 1 + Math.floor((now() / 70 + i * 3) % 6) : val;
     f.save(); f.translate(x, y - Math.abs(Math.sin(u * Math.PI * 2)) * 40 * (1 - u)); f.rotate((1 - u) * (i % 2 ? -5 : 5)); f.fillStyle = 'rgba(0,0,0,.3)'; DR.rr(f, -z / 2 + 4, -z / 2 + 7, z, z, z * 0.2); f.fill(); const q = f.createLinearGradient(0, -z / 2, 0, z / 2); q.addColorStop(0, '#ffffff'); q.addColorStop(1, dice.shin ? '#d6efff' : '#f1ecdc'); f.fillStyle = q; DR.rr(f, -z / 2, -z / 2, z, z, z * 0.2); f.fill(); f.strokeStyle = dice.shin ? '#3fa9ff' : '#c9c4e6'; f.lineWidth = 3; f.stroke();
@@ -296,7 +301,7 @@ function banner(o) {
   const B = $('banner'); banArt = null; if (!o) { B.classList.remove('on'); return; }
   B.replaceChildren(); B.classList.remove('on'); B.style.setProperty('--c', o.color || (o.char != null ? CAST[o.char].col : '#ffe27a'));
   if (o.tanuki || o.char != null || o.card || o.art || o.chest) { const c = el('canvas'), w = 130, h = 104, d = 2; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; B.append(c); const q = c.getContext('2d'), t0 = now(); banArt = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); const u = (now() - t0) / 1000; if (o.tanuki) DR.tanuki(q, w / 2, h - 5, o.tanuki === 'big' ? 0.92 : 0.98, t, o.tanuki === 'big'); else if (o.chest) DR.chest(q, w / 2, h - 34, 1.35, clamp(u * 1.6 - 0.3, 0, 1), o.chest, t); else if (o.card) cardArt(q, w / 2, h / 2, t); else if (o.art && (o.char == null)) DR.art(q, o.art, w / 2, h / 2, 1, t); else HAI.who(q, o.char, w / 2, h - 5, 0.8, o.mv || 'idle', u, t, o.mv === 'cry' ? 'cry' : 'joy'); }; banArt(t0 / 1000); }
-  B.append(el('h2', '', o.title)); if (o.text) B.append(el('p', '', o.text)); void B.offsetWidth; B.classList.add('on');
+  B.append(el('h2', '', o.title)); if (o.text) B.append(el('p', '', o.text)); if (cur && cur.wait) B.append(el('small', 'tap', 'タップで次へ ▼')); void B.offsetWidth; B.classList.add('on');
 }
 // 大王が出る時：画面が暗くなって揺れ、下から大きくせり上がる
 function kingShow(big) {
@@ -311,7 +316,8 @@ function kingShow(big) {
 }
 function cardArt(q, x, y, t) { q.save(); q.translate(x, y); q.rotate(Math.sin(t * 3) * 0.12); const gr = q.createLinearGradient(0, -44, 0, 44); gr.addColorStop(0, '#ffe07a'); gr.addColorStop(1, '#f0a81c'); q.fillStyle = gr; DR.rr(q, -32, -44, 64, 88, 9); q.fill(); q.strokeStyle = '#fff'; q.lineWidth = 4; q.stroke(); q.fillStyle = '#ff6b8b'; q.beginPath(); q.arc(0, 4, 17, 0, TAU); q.fill(); q.strokeStyle = '#7a4a10'; q.lineWidth = 3; q.beginPath(); q.moveTo(0, -12); q.lineTo(4, -24); q.stroke(); q.fillStyle = '#63c24a'; q.beginPath(); q.ellipse(12, -19, 10, 5, -0.4, 0, TAU); q.fill(); q.fillStyle = '#fff'; DR.star(q, -20 + Math.sin(t * 4) * 2, -30, 4, t); DR.star(q, 22, 30 + Math.cos(t * 4) * 2, 3, -t); q.restore(); }
 $('banner').addEventListener('click', () => { if (skipStep()) snd.tap(); });
-let toastT = 0; function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2400); }
+document.addEventListener('click', e => { if (cur && cur.wait && e.target.closest && e.target.closest('#shop')) { e.stopPropagation(); e.preventDefault(); if (skipStep()) snd.tap(); } }, true);   // 窓の上に「タップで次へ」の札が出ている間は、窓のどこを押しても札が進む
+let toastT = 0; function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2400 * Math.max(1, hold())); }
 
 // ---------- 画面の部品を、今のようすに合わせる ----------
 let avs = [];
@@ -320,7 +326,7 @@ function avatar(char, w, h, z, mv, eye) { const t0 = now(), c = anim(w, h, (q, t
 const chips = [];
 function playersUI() {
   const s = S(), B = $('players'), k = s.seats.map(x => x.char + label(s.seats.indexOf(x))).join(); if (B.dataset.k !== k) { B.dataset.k = k; B.replaceChildren(); chips.length = 0; s.seats.forEach((p, i) => { const d = el('button', 'pl'); d.type = 'button'; d.style.setProperty('--c', DR.COL[i]); const em = el('em'), n = el('div', 'n'), m = el('div', 'm'), a = el('div', 'a'); d.append(em, avatar(p.char, 30, 32, 0.27, 'idle', 'n'), n, m, a); d.addEventListener('click', () => { snd.tap(); owned(i); }); B.append(d); chips.push({ d, em, n, m, a }); }); }
-  s.seats.forEach((p, i) => { const c = chips[i]; c.d.classList.toggle('turn', V.actor === i); c.n.textContent = label(i) + (i === me ? '★' : ''); c.m.textContent = money(V.money[i]); c.a.textContent = '総' + money(V.money[i] + E.worth(s, i)); c.em.textContent = p.away ? '任' : p.cpu ? 'CP' : ''; });
+  s.seats.forEach((p, i) => { const c = chips[i]; c.d.classList.toggle('turn', V.actor === i); c.n.textContent = label(i) + (i === me ? '★' : ''); c.m.textContent = money(V.money[i]); c.a.textContent = '物件' + E.count(s, i) + 'こ'; c.em.textContent = p.away ? '任' : p.cpu ? 'CP' : ''; });
 }
 const FLY = { air: '飛行機', sky: '空の旅パス', gate: 'どこでも改札' };
 function sync() {
@@ -338,12 +344,13 @@ function sync() {
   $('zAll').classList.toggle('on', camMode === 'all');
   const say = $('say'), A = $('act'); say.replaceChildren(); A.replaceChildren();
   const add = (cls, text, fn, off) => { const b = btn(cls, text, fn); b.disabled = !!off; A.append(b); return b; };
-  if (s.phase !== 'shop' || !turnMine || shopHidden) $('shop').classList.remove('on');
-  if (s.phase !== 'turn' || !turnMine) $('hand').classList.remove('on');
+  const shopMine = me >= 0 && !s.seats[me].away && s.turn === me && s.phase === 'shop';   // 買った直後の短い演出の間も、お店の窓は出したままにする
+  if (!shopMine || shopHidden) $('shop').classList.remove('on');
+  if (s.phase !== 'turn' || !turnMine) { $('hand').classList.remove('on'); $('sure').classList.remove('on'); }
   if ((s.phase !== 'pick' && s.phase !== 'game') || !turnMine) { $('ask').classList.remove('on'); stopRun = null; }
   if (s.phase !== 'settle') $('settle').classList.remove('on');
   if (s.phase !== 'over') $('fin').classList.remove('on');
-  if (!free) return;
+  if (!free) { if (cur && cur.wait) { say.append('画面をタップすると、次へ進みます'); add('main', '次へ', () => { skipStep(); }); } return; }
   if (s.phase === 'over') { if (!finShown) { finShown = true; fin(); } else if (!$('fin').classList.contains('on')) { say.append('旅はおわりました'); add('sub', '地図を見る', () => {}); add('main', '最終結果を見る', fin); } return; }
   if (me >= 0 && s.seats[me].away) { say.append('いまは コンピューターが代わりに進めています'); add('main gold', 'もどって自分で遊ぶ', () => act([0, me, 'z'], false)); return; }
   if (s.phase === 'settle') {
@@ -356,13 +363,13 @@ function sync() {
     if (s.phase === 'turn') {
       say.append(el('b', '', 'あなたの番！ '), el('span', 'nb', p.slow ? 'のろのろ亀で、今回は1か2です' : p.used ? 'さいころを振ろう' : 'さいころか、カードを選んでね'));
       add('sub', `カード ${p.cards.length}まい`, handView, !p.cards.length);
-      if (here.shin) add('sub ride', `新幹線 ${money(E.fare(s, 'shin'))}`, () => play('x'), p.money < E.fare(s, 'shin'));
-      if (here.air) add('sub ride', `飛行機 ${money(E.fare(s, 'air'))}`, () => play('f'), p.money < E.fare(s, 'air'));
+      if (here.shin) add('sub ride', `新幹線 ${money(E.fare(s, 'shin'))}`, () => rideSure('shin'), p.money < E.fare(s, 'shin'));
+      if (here.air) add('sub ride', `飛行機 ${money(E.fare(s, 'air'))}`, () => rideSure('air'), p.money < E.fare(s, 'air'));
       add('main', 'さいころを振る', () => play('r'));
     }
     else if (s.phase === 'move') {
-      if (s.fly && s.fly !== 'shin') { say.append(el('b', '', FLY[s.fly] + 'で ひとっとび'), el('br'), '行き先：' + placeName(pick)); add('sub', '一覧から', destList); add('main', 'ここへ飛ぶ', () => play('m', pick)); }
-      else { const sum = s.dice.reduce((a, b) => a + b, 0); say.append(el('b', '', s.fly ? `新幹線で ${sum}駅まで進めます` : `${sum}マス進めます`), el('br'), '行き先：' + placeName(pick)); add('sub', 'おすすめ', () => { pick = hint(); camMode = 'follow'; }); add('main', pick === s.dest ? '目的地へ出発！' : 'ここに進む', () => play('m', pick)); }
+      if (s.fly && s.fly !== 'shin') { say.append(el('b', '', FLY[s.fly] + 'で ひとっとび'), el('br'), '行き先：' + placeName(pick)); add('sub', '一覧から', destList); if (M.nodes[pick].type === 's') add('sub', '物件を見る', () => stationView(pick)); add('main', 'ここへ飛ぶ', () => play('m', pick)); }
+      else { const sum = s.dice.reduce((a, b) => a + b, 0); say.append(el('b', '', s.fly ? `新幹線で ${sum}駅まで進めます` : `${sum}マス進めます`), el('br'), '行き先：' + placeName(pick)); add('sub', 'おすすめ', () => { pick = hint(); camMode = 'follow'; }); if (M.nodes[pick].type === 's') add('sub', '物件を見る', () => stationView(pick)); add('main', pick === s.dest ? '目的地へ出発！' : 'ここに進む', () => play('m', pick)); }
     }
     else if (s.phase === 'shop') { if (!shopHidden) { shopView(); say.append('お買い物中'); } else { say.append(here.name + (here.dream ? '' : '駅') + 'にいます'); add('sub', 'お店を見る', () => { shopHidden = false; }); add('main', '番をおわる', () => play('e')); } }
     else if (s.phase === 'pick' || s.phase === 'game') { askView(); say.append(s.phase === 'game' ? 'ミニゲーム中' : 'どれにするか えらんでね'); }
@@ -462,7 +469,7 @@ function handView() {
   const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', close)); B.append(r); $('hand').classList.add('on'); B.scrollTop = 0;
 }
 function owned(i) {
-  const s = S(), B = $('menuBox'), p = s.seats[i], mine = M.props.filter(q => s.owner[q.id] === i), sk = E.SKILL[p.char], close = () => $('menu').classList.remove('on'); head(B, `${label(i)}さんの持ち物`, `お金 ${fmt(p.money)}　物件 ${fmt(E.worth(s, i))}\n年の収益 ${fmt(E.income(s, i))}　駅スタンプ ${p.nst}こ`);
+  const s = S(), B = $('menuBox'), p = s.seats[i], mine = M.props.filter(q => s.owner[q.id] === i), sk = E.SKILL[p.char], close = () => $('menu').classList.remove('on'); head(B, `${label(i)}さんの持ち物`, i === me ? `お金 ${fmt(p.money)}　物件 ${fmt(E.worth(s, i))}\n年の収益 ${fmt(E.income(s, i))}　駅スタンプ ${p.nst}こ` : `お金 ${fmt(p.money)}　物件 ${E.count(s, i)}こ　駅スタンプ ${p.nst}こ\n総資産は、3月の決算で発表されます`);
   const skill = el('p', 'c skill'); skill.append(el('em', '', `特技「${sk[0]}」`), sk[1]); B.append(skill);
   const st = [s.tanuki === i ? '影の大王がついている' : '', s.fairy === i ? `青りんごの精（あと${s.fairyLeft}回）` : '', p.shield > 0 ? `影よけランタン（あと${p.shield}回）` : '', p.half ? '半額はんこ' : '', p.free ? 'ただ券' : '', p.reform ? 'リフォーム券' : '', p.boost ? '満員御礼の札' : '', p.rest ? '1回休み' : '', p.slow ? 'のろのろ亀' : ''].filter(Boolean); if (st.length) { const t = el('p', 'c tags'); st.forEach(x => t.append(el('em', '', x))); B.append(t); }
   const list = el('div', 'two'); mine.forEach(q => { const d = el('div', 'item'); d.style.setProperty('--c', DR.COL[i]); const sp = el('span', '', q.name + stars(s.lv[q.id])); sp.append(el('i', '', M.nodes[q.st].name + (E.mono(s, q.st) === i ? '（独占）' : '') + `・年 ${money(E.yieldOf(s, i, q))}`)); d.append(sp, el('b', '', money(E.value(s, q.id)))); list.append(d); }); B.append(list);
@@ -475,7 +482,8 @@ function stationView(id) {
   if (s.fest && s.fest.node === id) B.append(el('p', 'c hot', s.fest.kind === 'm' ? `青りんごのライブ開催中（あと${s.fest.left}か月）` : `夢のパレード開催中（あと${s.fest.left}か月）`));
   const list = el('div', 'two'); for (const x of st.props) { const pr = M.props[x], o = s.owner[x]; list.append(propRow(pr, el('b', '', o >= 0 ? label(o) + 'さん' : money(pr.price)), o >= 0 ? DR.COL[o] : null, s, me)); } B.append(list);
   if (st.shop) B.append(el('h3', '', '売っているカード'), el('p', '', E.shopCards(s, id).map(c => E.CARDS[c].name).join('、')));
-  const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('menu').classList.remove('on'))); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
+  const close = () => $('menu').classList.remove('on'), go = me >= 0 && s.turn === me && s.phase === 'move' && !s.seats[me].away && !busy() && s.opts && s.opts.some(o => o.to === id);   // 自分の番の行き先なら、ここからそのまま進める
+  const r = el('div', 'row sticky'); r.append(btn(go ? 'sub' : 'main', 'とじる', close)); if (go) r.append(btn('main', id === s.dest ? '目的地へ出発！' : s.fly && s.fly !== 'shin' ? 'ここへ飛ぶ' : 'ここに進む', () => { close(); pick = id; play('m', id); })); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
 }
 function stampView() {
   const s = S(), p = s.seats[me], B = $('menuBox'), next = E.STAMP_AT.find(n => n > p.nst); head(B, '駅スタンプ帳', `${p.nst} / ${M.stations.length}こ` + (next ? `　次のごほうびは ${next}こ` : '　ぜんぶ集めました！') + '\n地方の駅をぜんぶ回ると、制覇ボーナスがもらえます');
@@ -502,6 +510,10 @@ function settleView() {
 function fin() {
   const s = S(), B = $('finBox'), rk = E.rank(s); head(B, '最終結果'); AOBGM.drums(2); snd.finale(); burst(5);
   const list = el('div', 'two'); rk.forEach((i, n) => { const d = el('div', 'r' + (n ? '' : ' first')), p = s.seats[i]; const sp = el('span', '', label(i)); sp.append(el('i', '', `到着${p.stat.dest}回・物件${E.count(s, i)}こ`), el('i', '', `スタンプ${p.nst}こ`)); d.append(el('div', 'n', String(n + 1)), avatar(p.char, 52, 56, 0.44, n === 0 ? 'cheer' : n === 3 ? 'cry' : 'wave', n === 0 ? 'joy' : n === 3 ? 'cry' : 'n'), sp, el('b', '', money(E.assets(s, i)))); list.append(d); }); B.append(list);
+  const my = me >= 0 && !s.seats[me].cpu ? s.seats[me] : null, yrs = s.cfg.years;
+  if (my && finSeed !== s.seed) { finSeed = s.seed; finBest = record(my.name, my.char, yrs, E.assets(s, me)); }
+  if (my && bestOf(my.name, yrs) > 0) { const note = el('p', 'c'); note.style.cssText = 'margin:8px 0 2px'; if (finBest && finSeed === s.seed) note.append(el('em', 'oshi', '自己ベスト！')); note.append(`${yrs}年の旅の最高資産額 ${fmt(bestOf(my.name, yrs))}`); B.append(note); }
+  const rr = el('div', 'row'); rr.style.marginTop = '6px'; rr.append(btn('sub', 'ランキング', () => showRank(yrs))); B.append(rr);
   const a = s.seats[rk[0]].char, z = s.seats[rk[3]].char, q = el('p', 'c', `${CAST[a].name}「${WORDS.win[a]}」`); q.style.cssText = 'color:#ffe27a;margin-top:6px'; const q2 = el('p', 'c', `${CAST[z].name}「${WORDS.last[z]}」`); q2.style.color = '#b9c4ff'; B.append(q, q2, chart(s));
   const aw = el('div', 'awards'), best = (name, f, unit, min = 1) => { const v = [0, 1, 2, 3].map(f), mx = Math.max(...v); if (mx < min) return; const p = el('p', 'c'); p.append(el('em', 'oshi', name), [0, 1, 2, 3].filter(i => v[i] === mx).map(label).join('・') + `さん（${mx}${unit}）`); aw.append(p); };
   best('到着王', i => s.seats[i].stat.dest, '回'); best('スタンプ王', i => s.seats[i].nst, 'こ', 2); best('独占王', i => M.stations.reduce((n, st) => n + (E.mono(s, st.id) === i ? 1 : 0), 0), '駅'); best('増築の名人', i => s.seats[i].stat.up, '回'); best('カード名人', i => s.seats[i].stat.used, '枚'); best('ミニゲーム名人', i => s.seats[i].stat.game, '勝'); best('大王のお気に入り', i => s.seats[i].stat.prank, '回');
@@ -509,6 +521,32 @@ function fin() {
   const r = el('div', 'row sticky'); r.append(btn('sub', 'おわる', () => leave()), btn('sub', '地図を見る', () => { $('fin').classList.remove('on'); camMode = 'all'; key = ''; }), btn('main', 'もう一回', () => { $('fin').classList.remove('on'); if (link.local) solo(); else act(['N', room.game], false); })); B.append(r); $('fin').classList.add('on'); B.scrollTop = 0;
   if (link.local) store(SOLO, null);
 }
+
+// ---------- 家族の順位表（旅の終わりの総資産。名前ごと・旅の年数ごとの最高） ----------
+// 記録は先に端末の中に控えてから送る。送れなければ、送れるまで自動で送り直す。順位表の画面は、あおりんご共通の ranking.js
+const RANK = 'aosu_rank_v1', UNSENT = 'aosu_unsent_v1', listOf = k => { const a = load(k, []); return Array.isArray(a) ? a.filter(r => r && typeof r.name === 'string' && r.by && typeof r.by === 'object') : []; };
+const bestOf = (name, years) => { const r = listOf(RANK).find(x => x.name === name); return r ? Number(r.by[years]) || 0 : 0; };
+let rankBusy = false, rankAgain = false, finSeed = '', finBest = false;
+function record(name, char, years, total) {         // 自己ベストなら true
+  if (P.test || !name || !(total > 0) || total <= bestOf(name, years)) return false;
+  const a = listOf(RANK), cur = a.find(r => r.name === name); if (cur) { cur.by[years] = total; cur.char = char; } else a.push({ name, char, by: { [years]: total } }); store(RANK, a.slice(-30));
+  if (API) { store(UNSENT, [...listOf(UNSENT).filter(r => !(r.name === name && r.years === years)), { name, char, years, total, by: { [years]: total } }].slice(-30)); sendScores(); }
+  return true;
+}
+async function sendScores() {
+  if (!API || P.test) return; if (rankBusy) { rankAgain = true; return; } rankBusy = true;
+  try {
+    for (const r of listOf(UNSENT)) {
+      const c = new AbortController(), t = setTimeout(() => c.abort(), 20000); let j;
+      try { j = await (await fetch(API, { method: 'POST', body: JSON.stringify({ op: 'score', name: r.name, char: r.char, years: r.years, total: r.total, v: VER }), signal: c.signal })).json(); } finally { clearTimeout(t); }
+      if (!j || !(Array.isArray(j.scores) || j.why === 'score')) throw new Error('bad answer');   // 受け付けられない記録は、送り直しても同じなので控えから外す
+      store(UNSENT, listOf(UNSENT).filter(x => !(x.name === r.name && x.years === r.years && x.total <= r.total)));
+    }
+  } catch (e) { /* 送れなかった記録は控えに残り、次の機会に送り直す */ }
+  rankBusy = false; if (rankAgain) { rankAgain = false; sendScores(); }
+}
+function showRank(years) { if (!window.AORINGO) return; sendScores(); AORINGO.open('sugoroku', ($('name').value.trim().slice(0, 8) || P.name), { tab: years || P.years }); }
+setInterval(() => { if (!document.hidden && listOf(UNSENT).length) sendScores(); }, 20000); document.addEventListener('visibilitychange', () => { if (!document.hidden) sendScores(); }); sendScores();
 
 // ---------- 画面の移り変わり ----------
 function go(n) { screen = n; for (const x of ['title', 'join', 'lobby']) $(x).classList.toggle('on', x === n); $('game').classList.toggle('on', n === 'game'); if (n !== 'game') { for (const x of POPS) $(x).classList.remove('on'); clearSteps(); } key = ''; lobbyKey = ''; cam.ready = false; special = null; if (n === 'game') awake(); AOBGM.drums(0); if (n === 'title') title(); }
@@ -538,7 +576,7 @@ $('bNew').addEventListener('click', e => { snd.tap(); if (!ready() || !online())
 $('bJoin').addEventListener('click', () => { snd.tap(); if (!ready() || !online()) return; $('jmsg').textContent = ''; $('code').value = hashRoom; go('join'); if (!hashRoom) $('code').focus(); });
 $('jBack').addEventListener('click', () => { snd.tap(); go('title'); });
 $('jGo').addEventListener('click', e => { snd.tap(); enter(e.currentTarget, $('code').value); }); $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('jGo').click(); });
-$('bHow').addEventListener('click', () => { snd.tap(); help(); });
+$('bHow').addEventListener('click', () => { snd.tap(); help(); }); $('bRank').addEventListener('click', () => { snd.tap(); showRank(); });
 const mark = () => { $('bBgm').textContent = '音楽 ' + (P.bgm ? 'オン' : 'オフ'); $('bBgm').classList.toggle('on', P.bgm); $('bFull').textContent = '全画面 ' + (P.full ? 'オン' : 'オフ'); $('bFull').classList.toggle('on', P.full); $('bFull').style.display = !INAPP && document.documentElement.requestFullscreen && matchMedia('(pointer:coarse)').matches ? '' : 'none'; };
 $('bBgm').addEventListener('click', () => { P.bgm = !P.bgm; save(); AOBGM.on(P.bgm); mark(); }); $('bFull').addEventListener('click', () => { snd.tap(); P.full = !P.full; save(); mark(); if (!P.full && document.fullscreenElement) document.exitFullscreen(); });
 $('name').addEventListener('change', () => { P.name = $('name').value.trim().slice(0, 8); save(); $('name').classList.remove('need'); }); $('name').addEventListener('keydown', e => { if (e.key === 'Enter') $('name').blur(); });
@@ -556,13 +594,14 @@ function lobby() {
   const local = link.local; $('lShare').style.display = local ? 'none' : ''; $('lCode').textContent = local ? '' : link.r; const L2 = $('lSeats'); L2.replaceChildren(); const mine = room.people.findIndex(p => p.id === P.id), O = $('lOpt'); O.replaceChildren();
   if (S()) {                                         // もう始まっている部屋：空いている席に入れる
     if (mySeat() >= 0) { begin(); return; } $('lTitle').textContent = 'もう出発しています'; const fr = S().seats.map((x, i) => [x, i]).filter(([x]) => x.cpu || x.away);
-    S().seats.forEach((x, i) => { const d = el('div', 'seat' + (x.cpu ? ' cpu' : '')); d.append(avatar(x.char, 46, 50, 0.4, 'idle', 'n')); const sp = el('span', '', label(i)); sp.append(el('i', '', '総資産 ' + fmt(E.assets(S(), i)) + (x.cpu ? '・コンピューター' : x.away ? '・おまかせ中' : ''))); d.append(sp); if (x.cpu || x.away) d.append(btn('sub on', 'この席に入る', () => act(['T', P.id, i, P.name], false))); L2.append(d); });
+    S().seats.forEach((x, i) => { const d = el('div', 'seat' + (x.cpu ? ' cpu' : '')); d.append(avatar(x.char, 46, 50, 0.4, 'idle', 'n')); const sp = el('span', '', label(i)); sp.append(el('i', '', '物件' + E.count(S(), i) + 'こ' + (x.cpu ? '・コンピューター' : x.away ? '・おまかせ中' : ''))); d.append(sp); if (x.cpu || x.away) d.append(btn('sub on', 'この席に入る', () => act(['T', P.id, i, P.name], false))); L2.append(d); });
     $('lNote').textContent = fr.length ? 'コンピューターの席に、途中から入れます。' : 'いまは満席です。'; $('lStart').style.display = 'none'; return;
   }
   $('lTitle').textContent = local ? 'ひとり旅の準備' : '部屋の番号';
   for (let i = 0; i < 4; i++) { const p = room.people[i], d = el('div', 'seat' + (p ? '' : ' cpu')); if (p) { d.append(avatar(p.char, 46, 50, 0.4, 'wave', 'joy')); const sp = el('span', '', p.name + (p.id === P.id ? '（あなた）' : '')); sp.append(el('i', '', CAST[p.char].name + '・' + E.SKILL[p.char][0] + (i || local ? '' : '・部屋をつくった人'))); d.append(sp); } else { const c = el('canvas'); c.width = c.height = 1; c.style.opacity = 0; d.append(c, el('span', '', local ? 'コンピューター' : 'あき')); d.lastChild.append(el('i', '', local ? '出発の時に決まります' : 'コンピューターが入ります')); } L2.append(d); }
   const host = mine === 0, set = (n, v) => { if (!host) return; P[n] = v; save(); const o = { years: P.years, level: P.level }; act(['O', o.years, o.level], false); if (!link.local) { room.opt = o; } lobbyKey = ''; };
-  for (const [cap, n, list] of [['旅の長さ（1年で約15分）', 'years', [[1, '1年'], [2, '2年'], [3, '3年'], [5, '5年'], [10, '10年']]], ['コンピューター', 'level', [[0, 'よわい'], [1, 'ふつう'], [2, 'つよい']]]]) { const d = el('div', 'opt'); d.append(el('span', '', cap)); for (const [v, t] of list) { const b = btn('sub' + (room.opt[n] === v ? ' on' : ''), t, () => set(n, v)); b.disabled = !host && room.opt[n] !== v; d.append(b); } O.append(d); }
+  for (const [cap, n, list] of [['旅の長さ（1年で約20分）', 'years', [[1, '1年'], [2, '2年'], [3, '3年'], [5, '5年'], [10, '10年']]], ['コンピューター', 'level', [[0, 'よわい'], [1, 'ふつう'], [2, 'つよい']]]]) { const d = el('div', 'opt'); d.append(el('span', '', cap)); for (const [v, t] of list) { const b = btn('sub' + (room.opt[n] === v ? ' on' : ''), t, () => set(n, v)); b.disabled = !host && room.opt[n] !== v; d.append(b); } O.append(d); }
+  if (local) { const d = el('div', 'opt'); d.append(el('span', '', `表示の速さ（${SPEED_NOTE[speed()]}）`)); SPEEDS.forEach((t, v) => d.append(btn('sub' + (speed() === v ? ' on' : ''), t, () => { P.speed = v; save(); lobbyKey = ''; }))); O.append(d); }
   $('lNote').textContent = mine < 0 ? 'この部屋は満席です。' : local ? '' : host ? 'そろったら「出発する」を押してください。' : `${room.people[0].name}さんが出発するのを待っています。`; $('lStart').disabled = !host; $('lStart').style.display = host ? '' : 'none';
 }
 $('lStart').addEventListener('click', () => { snd.tap(); full(); act(['S', room.game + 1], false); $('lStart').disabled = true; setTimeout(() => { $('lStart').disabled = false; }, 4000); }); $('lOut').addEventListener('click', () => { snd.tap(); leave(); });
@@ -571,12 +610,21 @@ $('lShare').addEventListener('click', async () => { snd.tap(); const url = locat
 // ---------- メニュー・ひとこと・説明・地図の操作 ----------
 for (const id of ['menu', 'help', 'hand']) $(id).addEventListener('click', e => { if (e.target === $(id)) $(id).classList.remove('on'); });
 const lookAt = id => { const n = M.nodes[id]; manual = { x: n.x, y: n.y, z: baseZ() * 0.8 }; camMode = 'manual'; key = ''; };
+// 新幹線や飛行機に乗る前の確認：お金がかかるので、どうなるかを見せてから乗る
+function rideSure(kind) {
+  const B = $('sureBox'), s = S(), p = s.seats[me], v = E.fare(s, kind), shin = kind === 'shin', close = () => $('sure').classList.remove('on');
+  head(B, shin ? '新幹線に乗りますか？' : '飛行機に乗りますか？', `料金は ${money(v)} です`);
+  const why = el('p', 'c'); why.append(shin ? 'さいころを1つ振って、出た目の数だけ' : '空港のある駅の中から、', el('br'), shin ? '先の新幹線の駅まで進めます。' : '行き先を選んで飛べます。'); B.append(why);
+  const m = el('p', 'c tags'); m.append(el('em', '', `持ち金 ${money(p.money)}`), el('em', '', `乗ったあと ${money(p.money - v)}`)); B.append(m);
+  const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(btn('sub', 'やめる', close), btn('main', shin ? '乗る' : '飛ぶ', () => { close(); play(shin ? 'x' : 'f'); })); B.append(r); $('sure').classList.add('on');
+}
 function menu() {
   const B = $('menuBox'), s = S(), m = el('div', 'menu'), x = me >= 0 ? s.seats[me] : null; head(B, link.local ? 'メニュー' : 'メニュー（部屋 ' + link.r + '）');
   const info = [`目的地の賞金 ${fmt(s.bonus)}`, s.eco > 0 ? `好景気（あと${s.ecoLeft}か月）` : s.eco < 0 ? `不景気（あと${s.ecoLeft}か月）` : '', s.fest ? `${M.nodes[s.fest.node].name}で${s.fest.kind === 'm' ? 'ライブ' : 'パレード'}（あと${s.fest.left}か月）` : '', Object.keys(s.traps).length ? `影マス ${Object.keys(s.traps).length}つ` : ''].filter(Boolean), t0 = el('p', 'c tags'); info.forEach(v => t0.append(el('em', '', v))); B.append(t0);
   const t = (on, a, b, fn) => m.append(btn('sub' + (on ? ' on' : ''), on ? a : b, fn)), close = () => $('menu').classList.remove('on');
   if (x && s.phase !== 'over') t(x.away, 'おまかせ中（もどる）', 'おまかせにする', () => { act([0, me, x.away ? 'z' : 'a'], false); close(); });
-  t(P.fast, 'はやさ 2倍', 'はやさ ふつう', () => { P.fast = !P.fast; save(); menu(); }); t(P.bgm, '音楽 オン', '音楽 オフ', () => { P.bgm = !P.bgm; AOBGM.on(P.bgm); save(); menu(); }); t(P.se, '効果音 オン', '効果音 オフ', () => { P.se = !P.se; save(); menu(); });
+  if (link.local) m.append(btn('sub', '表示の速さ：' + SPEEDS[speed()], () => { P.speed = (speed() + 1) % 3; save(); menu(); }));   // みんなで遊ぶ時は全員同じ速さ
+  t(P.bgm, '音楽 オン', '音楽 オフ', () => { P.bgm = !P.bgm; AOBGM.on(P.bgm); save(); menu(); }); t(P.se, '効果音 オン', '効果音 オフ', () => { P.se = !P.se; save(); menu(); });
   if (x) m.append(btn('sub', 'スタンプ帳', stampView));
   m.append(btn('sub', 'あそびかた', () => { close(); help(); }), btn('sub', '目的地を見る', () => { close(); lookAt(s.dest); }));
   if (s.fest) m.append(btn('sub', '会場を見る', () => { close(); lookAt(s.fest.node); }));
@@ -602,7 +650,10 @@ const up = e => {
   if (skipStep()) return; const s = S(); if (!s) return;
   const wx = (e.clientX - V.cx) / cam.z + cam.x, wy = (e.clientY - V.cy) / cam.z + cam.y, bd = 34 / Math.min(1, cam.z), near = (list, r) => { let best = null, m = r; for (const n of list) { const k = Math.hypot(n.x - wx, n.y - wy); if (k < m) { m = k; best = n; } } return best; };
   const opt = V.opts && s.turn === me ? near(V.opts.map(i => M.nodes[i]), bd * 1.3) : null;
-  if (opt) { pick = opt.id; snd.tap(); key = ''; return; }
+  if (opt) {                                         // 白い丸をタップ＝えらぶ（黄色になる）。黄色い丸をもう一度タップ＝そこへ進む
+    if (opt.id === pick && now() - pickAt > 300 && s.phase === 'move' && !s.seats[me].away) { snd.tap(); play('m', pick); return; }
+    pick = opt.id; pickAt = now(); snd.tap(); key = ''; return;
+  }
   const st = near(M.stations, bd); if (st) { snd.tap(); stationView(st.id); }
 };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -635,5 +686,5 @@ const redraw = () => { key = ''; lobbyKey = ''; }; if (document.fonts && documen
 { const m = location.hash.match(/[#&]r=(\d{4})/); if (m) { history.replaceState(null, '', location.pathname + location.search); hashRoom = m[1]; if (P.name && API) enter($('jGo'), m[1]); else $('msg').textContent = `なまえとキャラを決めて「部屋にはいる」を押してください（番号 ${m[1]}）`; } }
 // 新しい版が出ていたら知らせる（古い画面のまま遊ぶと、みんなと進み方がずれるため）
 fetch('ver.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) { const b = $('newver'); b.style.display = ''; b.addEventListener('click', () => location.reload()); } }).catch(() => {});
-if (DEV) window.__game = { kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); }, drain: () => { let n = 0; while (cur || steps.length) { let c = cur; if (!c) { c = steps.shift(); c.t0 = now(); c.d = 0; if (c.start) c.start(); } cur = null; if (c.update) c.update(1); if (c.end) c.end(); n++; } syncV(); key = ''; return n; }, views: { shopView, handView, owned, stationView, stampView, settleView, fin, askView, menu, help } };
+if (DEV) window.__game = { look: (x, y, z) => { manual = { x, y, z: z || baseZ() }; camMode = 'manual'; key = ''; }, kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); }, drain: () => { let n = 0; while (cur || steps.length) { let c = cur; if (!c) { c = steps.shift(); c.t0 = now(); c.d = 0; if (c.start) c.start(); } cur = null; if (c.update) c.update(1); if (c.end) c.end(); n++; } syncV(); key = ''; return n; }, views: { shopView, handView, owned, stationView, stampView, settleView, fin, askView, menu, help } };
 })();

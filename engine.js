@@ -549,7 +549,7 @@ function think(S, i) {
   const p = S.seats[i], lv = p.away ? 1 : S.cfg.level, d = dist(S.dest), ev = (k, ...a) => [S.q, i, k, ...a], far = d[p.at], here = nodes[p.at];
   const others = [0, 1, 2, 3].filter(k => k !== i);
   if (S.phase === 'turn') {
-    if (!p.used && p.cards.length && (lv > 1 || luck(S, 'card') < (lv ? 0.65 : 0.3))) {
+    if (!p.used && p.cards.length && (lv > 1 || luck(S, 'card') < (lv ? 0.65 : 0.15))) {
       const rich = others.slice().sort((a, b) => assets(S, b) - assets(S, a))[0], near = others.slice().sort((a, b) => d[S.seats[a].at] - d[S.seats[b].at])[0], nf = S.seats[near];
       const at = key => p.cards.indexOf(CI[key]), has = key => at(key) >= 0, air = M.airports.filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0];
       if (has('mallet')) return ev('c', at('mallet'));
@@ -591,7 +591,7 @@ function think(S, i) {
         if (has('take') && lv > 1 && p.money >= 30000 && props.some(q => S.owner[q.id] >= 0 && S.owner[q.id] !== i && value(S, q.id) <= p.money * 0.6)) return ev('c', at('take'));
       }
     }
-    if (lv > 0 || luck(S, 'ride') < 0.35) {             // 遠い時は、飛行機や新幹線に乗る
+    if (lv > 0 || luck(S, 'ride') < 0.12) {             // 遠い時は、飛行機や新幹線に乗る
       if (here.air && p.money >= fare(S, 'air') * 3 && far >= 18) { const a = M.airports.filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0]; if (far - d[a] >= 12) return ev('f'); }
       if (here.shin && p.money >= fare(S, 'shin') * 2 && far >= 8 && M.shinReach(p.at, 3).some(o => far - d[o.to] >= 6)) return ev('x');
     }
@@ -599,22 +599,22 @@ function think(S, i) {
   }
   if (S.phase === 'move') {
     const score = o => {
-      const n = nodes[o.to]; let v = o.to === S.dest ? 1e6 : -d[o.to] * 100;
+      const n = nodes[o.to]; let v = o.to === S.dest ? 1e6 : -d[o.to] * (lv === 0 ? 70 : 100);
       if (S.traps[o.to]) v -= 150; else if (n.type === 'b') v += 90; else if (n.type === 'r') v -= p.cards.includes(CI.charm) ? 0 : 110; else if (n.type === 'c') v += p.cards.length < handMax(p) ? 120 : 20; else if (n.type === 'q') v += n.dream ? 110 : 60; else if (n.type === 'g') v += 100;
       else if (lv > 0) { const free = n.props.filter(x => S.owner[x] === -1 && props[x].price <= p.money); v += lv > 1 ? Math.min(330, free.reduce((a, x) => a + props[x].price * props[x].rate / 3000, 0) + (free.length && free.length === n.props.length && free.reduce((a, x) => a + props[x].price, 0) <= p.money ? 150 : 0)) : Math.min(120, free.length * 40); if (n.shop) v += 30; if (!p.stamps[o.to]) v += 40; if (S.fest && S.fest.node === o.to && !S.fest.got[i]) v += 250; }
       if (S.tanuki === i && o.path.slice(1).some(x => S.seats.some((q, k) => k !== i && q.at === x))) v += 260;
       else if (lv > 1 && S.tanuki >= 0 && S.tanuki !== i && dist(S.seats[S.tanuki].at)[o.to] <= 3) v -= 80;
-      return v + luck(S, 'm' + o.to) * (lv === 0 ? 520 : lv === 1 ? 240 : 10);
+      return v + luck(S, 'm' + o.to) * (lv === 0 ? 1000 : lv === 1 ? 240 : 10);
     };
     let best = null, bv = -1e18; for (const o of S.opts) { const v = score(o); if (v > bv) { bv = v; best = o; } }
     return ev('m', best.to);
   }
   if (S.phase === 'shop') {
     const st = here, free = st.props.filter(x => S.owner[x] === -1 && price(S, i, x) <= p.money);
-    const keep = lv === 0 ? Math.floor(p.money * 0.5) : 500;
+    const keep = lv === 0 ? Math.floor(p.money * 0.6) : 500;
     const worthIt = x => { const pr = props[x], left = st.props.filter(y => S.owner[y] !== i).length; return pr.rate * 100 + Math.min(3000, pr.price / 100) + (pr.who === p.char ? 3000 : 0) + (st.props.every(y => S.owner[y] === -1 || S.owner[y] === i) ? 4000 / left : 0) + luck(S, 'b' + x) * (lv === 2 ? 100 : 5000); };
     const ok = free.filter(x => lv === 2 || p.money - price(S, i, x) >= keep).sort((a, b) => worthIt(b) - worthIt(a) || a - b);
-    if (ok.length && (lv > 0 || luck(S, 'buy' + p.money) < 0.7)) return ev('b', ok[0]);
+    if (ok.length && (lv > 0 || luck(S, 'buy' + p.money) < 0.45)) return ev('b', ok[0]);
     if (lv > 0) {                                    // 買える物がなくなったら、増築する
       const up = st.props.filter(x => S.owner[x] === i && S.lv[x] < 2 && upCost(S, i, x) <= p.money - (lv === 2 ? 1500 : 4000)).sort((a, b) => props[b].rate - props[a].rate || a - b);
       if (up.length && !st.props.some(x => S.owner[x] === -1 && props[x].price <= p.money * 1.5)) return ev('u', up[0]);
@@ -631,7 +631,7 @@ function think(S, i) {
     if (a.kind === 'take') return ev('k', 0);
     return ev('k', 0);
   }
-  if (S.phase === 'game') return ev('g', lv === 2 ? 55 + Math.floor(luck(S, 'g') * 46) : lv === 1 ? 35 + Math.floor(luck(S, 'g') * 62) : 10 + Math.floor(luck(S, 'g') * 80));
+  if (S.phase === 'game') return ev('g', lv === 2 ? 55 + Math.floor(luck(S, 'g') * 46) : lv === 1 ? 35 + Math.floor(luck(S, 'g') * 62) : 5 + Math.floor(luck(S, 'g') * 60));
   return null;
 }
 function auto(S) {

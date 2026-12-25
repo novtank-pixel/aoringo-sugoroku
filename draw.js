@@ -115,35 +115,126 @@ function waves(g, cam, W, H, t) {                    // 海のさざ波
   g.lineCap = 'round'; g.lineWidth = 2.6;
   for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const k = i * 37 + j * 91, a = 0.1 + 0.1 * Math.sin(t * 1.3 + k), x = i * step + rnd(k) * 110 + Math.sin(t * 0.6 + k) * 8, y = j * step + rnd(k + 9) * 110; g.strokeStyle = `rgba(170,225,255,${a})`; g.beginPath(); g.arc(x, y, 11, Math.PI * 1.15, Math.PI * 1.85); g.stroke(); g.beginPath(); g.arc(x + 20, y, 11, Math.PI * 1.15, Math.PI * 1.85); g.stroke(); }
 }
-// 海ぞいの駅や線路が海に浮かないように、線路の下に陸を足す（一度だけ形を作る）
-let PADS = null;
-function pads() {
-  if (PADS) return PADS; const line = new Path2D(), spot = new Path2D(), on = new Set();
-  for (const [a, b, kind] of M.links) if (kind === 0) { const A = M.nodes[a], B = M.nodes[b]; line.moveTo(A.x, A.y); line.lineTo(B.x, B.y); on.add(a); on.add(b); }
-  for (const s of M.stations) if (!s.dream) on.add(s.id);
-  for (const id of on) { const n = M.nodes[id], r = n.type === 's' ? 40 : 22; spot.moveTo(n.x + r, n.y); spot.arc(n.x, n.y, r, 0, TAU); }
-  return (PADS = { line, spot });
+// 陸の形は、海岸線を作る道具（tools/land.js）が、駅・マス・線路の下が必ず陸になるように作ってある。形は一度だけ用意する
+let LANDP = null;
+function landPath() {
+  if (LANDP) return LANDP; const mk = polys => { const p = new Path2D(); for (const a of polys) { a.forEach((q, i) => i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1])); p.closePath(); } return p; };
+  return (LANDP = { land: mk(M.land), far: mk(M.far || []), lake: mk([M.lake]) });
 }
+const FARC = ['#3c5a6c', '#34505f', '#356073', '#4a5560', '#5d7186'];                          // まわりの国の陸（日本より目立たない色。名前は出さない）
 function land(g, t, se) {
-  g.lineJoin = 'round'; const c = LANDC[se], q = g.createLinearGradient(0, 150, 0, 2500); q.addColorStop(0, c[0]); q.addColorStop(0.55, c[1]); q.addColorStop(1, c[2]);
-  const P = pads(), edge = se === 4 ? '#ffffff' : '#c7f2b4'; g.lineCap = 'round';
-  for (const p of M.land) { path(g, p); g.strokeStyle = 'rgba(140,215,255,.2)'; g.lineWidth = 28; g.stroke(); }
-  g.strokeStyle = edge; g.lineWidth = 6; for (const p of M.land) { path(g, p); g.stroke(); } g.stroke(P.spot); g.lineWidth = 50; g.stroke(P.line);   // 海岸線（内側は、あとで陸の色がかぶさる）
-  g.fillStyle = q; for (const p of M.land) { path(g, p); g.fill(); } g.fill(P.spot); g.strokeStyle = q; g.lineWidth = 44; g.stroke(P.line);
-  path(g, M.lake); g.fillStyle = '#2a6fb0'; g.fill();
+  g.lineJoin = 'round'; g.lineCap = 'round'; const c = LANDC[se], q = g.createLinearGradient(0, 150, 0, 2500); q.addColorStop(0, c[0]); q.addColorStop(0.55, c[1]); q.addColorStop(1, c[2]);
+  const P = landPath(), edge = se === 4 ? '#ffffff' : '#c7f2b4';
+  g.fillStyle = FARC[se]; g.fill(P.far); g.strokeStyle = 'rgba(190,220,235,.22)'; g.lineWidth = 3; g.stroke(P.far);
+  g.strokeStyle = 'rgba(140,215,255,.2)'; g.lineWidth = 28; g.stroke(P.land);                  // 浅い海
+  g.strokeStyle = edge; g.lineWidth = 6; g.stroke(P.land);                                     // 海岸線（内側は、あとで陸の色がかぶさる）
+  g.fillStyle = q; g.fill(P.land);                                                             // 陸の中の水（入り江）は、輪の向きが逆なので ぬけて見える
+  g.fillStyle = '#2a6fb0'; g.fill(P.lake); g.strokeStyle = 'rgba(200,235,255,.5)'; g.lineWidth = 2; g.stroke(P.lake);
   const F = M.stations[M.byName['福井']]; glow(g, '#ffe27a', F.x, F.y, 280, 0.34);
   const word = (s, lon, lat, z) => { const [x, y] = M.proj(lon, lat); txt(g, s, x, y, z, se === 4 ? 'rgba(60,90,120,.34)' : 'rgba(235,255,225,.38)'); };
-  word('北海道', 143.0, 43.35, 56); word('東北', 141.2, 39.2, 48); word('関東', 140.15, 36.05, 34); word('中部', 138.0, 35.6, 36); word('近畿', 135.6, 34.25, 34); word('中国', 132.9, 34.85, 40); word('四国', 133.4, 34.0, 36); word('九州', 131.0, 32.4, 42); word('福井', 135.45, 36.2, 66);
-  const sw = (s, lon, lat, z) => { const [x, y] = M.proj(lon, lat); txt(g, s, x, y, z, 'rgba(190,225,255,.3)'); }; sw('日本海', 134.6, 37.9, 64); sw('太平洋', 136.4, 31.9, 70); sw('沖縄', 129.9, 30.0, 34);
+  word('北海道', 143.0, 43.35, 56); word('東北', 141.2, 39.2, 48); word('関東', 140.15, 36.05, 34); word('中部', 138.0, 35.6, 36); word('近畿', 135.6, 34.25, 34); word('中国', 132.9, 34.85, 40); word('四国', 133.4, 34.0, 36); word('九州', 131.0, 32.4, 42); txt(g, '福井', 672, 1348, 62, se === 4 ? 'rgba(60,90,120,.34)' : 'rgba(235,255,225,.38)');   // 福井だけは、船の通り道をよけて置く
+  const sw = (s, lon, lat, z) => { const [x, y] = M.proj(lon, lat); txt(g, s, x, y, z, 'rgba(190,225,255,.3)'); }; sw('日本海', 133.6, 38.6, 64); sw('太平洋', 136.4, 31.9, 70); sw('沖縄', 129.9, 30.0, 34);
 }
 // 夢の国の島：魔法の光につつまれている
 const RAINBOW = ['#ff8fb1', '#ffb36b', '#ffe27a', '#9be15d', '#8fd3ff', '#d6a8ff'];
+// 夢の国の各エリアの背景：駅のうしろに、そのエリアらしい景色を大きく描く（線路やマスの下。人物の絵は描かない）
+const palm = (g, x, y, h, t) => { const s = Math.sin(t * 1.3 + x) * 2; g.strokeStyle = '#8a5a2a'; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x - 5, y - h * 0.5, x + 3, y - h); g.stroke(); g.strokeStyle = '#3fae5a'; g.lineWidth = 4; for (const a of [-2.7, -2.1, -1.3, -0.6, 0]) { g.beginPath(); g.moveTo(x + 3, y - h); g.quadraticCurveTo(x + 3 + Math.cos(a) * 12, y - h + Math.sin(a) * 12 - 6, x + 3 + Math.cos(a) * 21 + s, y - h + Math.sin(a) * 15 + 5); g.stroke(); } };
+const boat = (g, x, y, z, hull, sail1, sail2, flag) => { g.save(); g.translate(x, y); g.scale(z, z); g.fillStyle = hull; poly(g, -24, 0, 24, 0, 16, 12, -16, 12); g.fillRect(-1.4, -40, 2.8, 40); g.fillStyle = sail1; poly(g, 2, -38, 2, -6, 24, -8); g.fillStyle = sail2; poly(g, -2, -32, -2, -6, -18, -8); g.fillStyle = flag; poly(g, -1.4, -40, -1.4, -47, 9, -43.5); g.restore(); };
+const DREAMBG = {
+  '夢の国ゲート'(g, t) {
+    g.fillStyle = '#ffe9f6'; g.fillRect(-48, -54, 12, 62); g.fillRect(36, -54, 12, 62); g.strokeStyle = '#ff8fc8'; g.lineWidth = 10; g.beginPath(); g.arc(0, -52, 42, Math.PI, 0); g.stroke(); g.strokeStyle = '#fff6a8'; g.lineWidth = 2.6; g.beginPath(); g.arc(0, -52, 42, Math.PI, 0); g.stroke();
+    RAINBOW.forEach((c, i) => { const a = Math.PI + (i + 0.5) * Math.PI / 6, x = Math.cos(a) * 34, y = -52 + Math.sin(a) * 34; g.fillStyle = c; poly(g, x - 4.4, y, x + 4.4, y, x, y + 10); });
+    [[-62, '#ff8fb1'], [-52, '#8fd3ff'], [60, '#ffe27a'], [52, '#9be15d']].forEach(([x, c], k) => { const y = -70 + Math.sin(t * 1.5 + k) * 3 - (k % 2) * 12; g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 1; line(g, x, y + 8, x < 0 ? -44 : 44, -30); g.fillStyle = c; oval(g, x, y, 7.4, 9); });
+    g.fillStyle = '#fff6a8'; star(g, 0, -102, 9, t * 0.5);
+  },
+  'おもちゃの街'(g, t) {
+    for (const [x, y, s, c] of [[-56, -22, 28, '#ff6b8b'], [-28, -22, 28, '#5b8cff'], [30, -22, 28, '#ffd34a'], [-42, -50, 28, '#9be15d'], [34, -46, 24, '#b38cff']]) { g.fillStyle = c; rr(g, x, y, s, s, 4); g.fill(); g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + 4, y + 4, s - 8, 4); }
+    g.fillStyle = '#ff8a3d'; poly(g, -44, -50, -12, -50, -28, -74); g.fillStyle = '#ff6b8b'; poly(g, 32, -46, 60, -46, 46, -66);
+    g.save(); g.translate(72, -10); g.rotate(t * 0.6); g.fillStyle = '#fff'; circ(g, 0, 0, 11); for (let i = 0; i < 3; i++) { g.fillStyle = ['#ff6b8b', '#5b8cff', '#ffd34a'][i]; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 11, i * TAU / 3, i * TAU / 3 + 1); g.closePath(); g.fill(); } g.restore();
+    g.strokeStyle = '#fff'; g.lineWidth = 2; line(g, -72, 6, -72, -40); g.save(); g.translate(-72, -40); g.rotate(t * 2); for (let i = 0; i < 4; i++) { g.rotate(TAU / 4); g.fillStyle = RAINBOW[i]; poly(g, 0, 0, 12, -4, 10, 6); } g.restore();
+  },
+  'おとぎの森'(g, t) {
+    for (const [x, h, r, c] of [[-46, -40, 25, '#2f9a5a'], [42, -46, 28, '#3aa866'], [-6, -70, 23, '#4fbf7a']]) { g.fillStyle = '#7a4a2a'; g.fillRect(x - 4, h, 8, 6 - h); g.fillStyle = c; circ(g, x, h - 6, r); g.fillStyle = 'rgba(255,255,255,.18)'; circ(g, x - r * 0.3, h - 6 - r * 0.3, r * 0.45); }
+    g.fillStyle = '#fff6e0'; g.fillRect(64, -14, 9, 18); g.fillStyle = '#ff5a6e'; g.beginPath(); g.arc(68.5, -14, 15, Math.PI, 0); g.closePath(); g.fill(); g.fillStyle = '#fff'; circ(g, 62, -21, 2.6); circ(g, 71, -24, 3); circ(g, 77, -17, 2.2);
+    for (let i = 0; i < 6; i++) { const a = t * 0.8 + i * 1.3; g.fillStyle = `rgba(255,246,168,${0.5 + 0.5 * Math.sin(t * 3 + i)})`; circ(g, Math.cos(a) * 52 + (i - 2) * 6, -52 + Math.sin(a * 1.3) * 24, 2.4); }
+  },
+  '未来の港'(g, t) {
+    g.fillStyle = 'rgba(140,220,255,.55)'; g.beginPath(); g.arc(-42, 4, 32, Math.PI, 0); g.closePath(); g.fill(); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 1.6; g.beginPath(); g.arc(-42, 4, 32, Math.PI, 0); g.stroke(); g.beginPath(); g.ellipse(-42, 4, 15, 32, 0, Math.PI, 0); g.stroke();
+    g.fillStyle = '#ffb86b'; circ(g, -14, -78, 12); g.strokeStyle = '#fff6a8'; g.lineWidth = 2.6; g.beginPath(); g.ellipse(-14, -78, 21, 5.4, -0.35, 0, TAU); g.stroke();
+    g.save(); g.translate(46, -48 + Math.sin(t * 2) * 2.4); g.fillStyle = `rgba(255,200,90,${0.6 + 0.4 * Math.sin(t * 12)})`; poly(g, -6, 16, 0, 32 + Math.sin(t * 14) * 3, 6, 16); g.fillStyle = '#f4f6ff'; g.beginPath(); g.moveTo(0, -36); g.quadraticCurveTo(14, -12, 10, 16); g.lineTo(-10, 16); g.quadraticCurveTo(-14, -12, 0, -36); g.fill(); g.fillStyle = '#ff5a6e'; poly(g, -10, 4, -21, 21, -10, 16); poly(g, 10, 4, 21, 21, 10, 16); g.beginPath(); g.moveTo(0, -36); g.quadraticCurveTo(7.4, -25, 8.8, -17); g.lineTo(-8.8, -17); g.quadraticCurveTo(-7.4, -25, 0, -36); g.fill(); g.fillStyle = '#5bc8ff'; circ(g, 0, -4, 5.4); g.restore();
+  },
+  '砂漠の宮殿'(g, t) {
+    const dome = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.moveTo(x - r, y); g.bezierCurveTo(x - r * 1.5, y - r * 1.1, x - r * 0.3, y - r * 1.3, x, y - r * 2); g.bezierCurveTo(x + r * 0.3, y - r * 1.3, x + r * 1.5, y - r * 1.1, x + r, y); g.closePath(); g.fill(); g.fillStyle = '#fff6a8'; circ(g, x, y - r * 2 - 2, 2.4); };
+    g.fillStyle = '#ffe0a0'; g.fillRect(-44, -34, 88, 42); g.fillRect(-60, -52, 14, 60); g.fillRect(46, -52, 14, 60); g.fillStyle = 'rgba(190,130,60,.35)'; for (const x of [-30, -10, 10, 30]) { g.beginPath(); g.arc(x, -12, 6, Math.PI, 0); g.lineTo(x + 6, -4); g.lineTo(x - 6, -4); g.fill(); }
+    dome(0, -34, 23, '#5bc8e8'); dome(-53, -52, 9.5, '#ff8fb1'); dome(53, -52, 9.5, '#ff8fb1'); palm(g, 80, 8, 46, t); palm(g, -80, 8, 36, t);
+  },
+  '人魚のラグーン'(g, t) {
+    g.fillStyle = 'rgba(90,205,240,.55)'; oval(g, 0, -4, 70, 30); g.fillStyle = 'rgba(210,248,255,.35)'; oval(g, -16, -14, 32, 9);
+    g.save(); g.translate(-48, -36); g.fillStyle = '#ffc8e0'; g.beginPath(); g.arc(0, 8, 24, Math.PI, 0); g.closePath(); g.fill(); g.strokeStyle = 'rgba(255,130,180,.7)'; g.lineWidth = 1.6; for (let i = -3; i <= 3; i++) line(g, 0, 8, i * 7, -13 + Math.abs(i) * 3.2); g.fillStyle = '#fff'; circ(g, 0, 5, 4.6); g.restore();
+    g.strokeStyle = '#ff7a9a'; g.lineWidth = 4.4; g.lineCap = 'round'; line(g, 52, 4, 52, -22); line(g, 52, -8, 42, -24); line(g, 52, -12, 62, -28); line(g, 52, -22, 48, -36); g.strokeStyle = '#ffb04a'; line(g, 70, 4, 70, -14); line(g, 70, -6, 78, -18);
+    for (let i = 0; i < 6; i++) { const u = (t * 0.25 + i / 6) % 1; g.strokeStyle = `rgba(255,255,255,${0.85 * (1 - u)})`; g.lineWidth = 1.5; g.beginPath(); g.arc(-14 + i * 10 + Math.sin(t * 2 + i) * 3, -12 - u * 56, 2 + i % 3, 0, TAU); g.stroke(); }
+  },
+  '火山の島'(g, t) {
+    glow(g, '#ff7a3d', 0, -64, 48 + Math.sin(t * 3) * 5, 0.5); g.fillStyle = '#6a4a4a'; g.beginPath(); g.moveTo(-74, 8); g.quadraticCurveTo(-30, -14, -15, -64); g.lineTo(15, -64); g.quadraticCurveTo(30, -14, 74, 8); g.closePath(); g.fill();
+    g.fillStyle = '#ff6b3d'; poly(g, -15, -64, -9, -51, -3, -59, 4, -46, 9, -57, 15, -64); g.strokeStyle = '#ffb04a'; g.lineWidth = 3.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(4, -46); g.quadraticCurveTo(10, -26, 26, -10); g.stroke(); g.beginPath(); g.moveTo(-9, -51); g.quadraticCurveTo(-16, -32, -30, -20); g.stroke();
+    g.fillStyle = 'rgba(235,225,240,.55)'; circ(g, 3 + Math.sin(t) * 3, -76, 8.5); circ(g, 10 + Math.sin(t * 0.8) * 4, -91, 11.5); circ(g, 5 + Math.sin(t * 0.6) * 5, -108, 14);
+    for (let i = 0; i < 4; i++) { const u = (t * 0.7 + i / 4) % 1; g.fillStyle = `rgba(255,190,90,${1 - u})`; circ(g, (i - 1.5) * 9 * (1 + u), -66 - Math.sin(u * Math.PI) * 22, 2.2); }
+  },
+  '西部の鉱山町'(g, t) {
+    g.fillStyle = 'rgba(255,210,120,.6)'; circ(g, 70, -70, 12);
+    g.fillStyle = '#d9663a'; poly(g, -70, 8, -62, -42, -36, -46, -30, 8); poly(g, -24, 8, -18, -68, 12, -70, 20, 8); g.fillStyle = '#b84a2a'; poly(g, -36, -46, -30, 8, -39, 8, -43, -43); poly(g, 12, -70, 20, 8, 9, 8, 5, -64); g.fillStyle = 'rgba(255,220,180,.35)'; g.fillRect(-61, -31, 22, 3); g.fillRect(-18, -50, 26, 3); g.fillRect(-19, -30, 29, 3);
+    g.strokeStyle = '#3f9a5a'; g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round'; line(g, 50, 6, 50, -36); g.lineWidth = 5; line(g, 50, -10, 38, -10, 38, -23); line(g, 50, -19, 62, -19, 62, -32);
+    g.strokeStyle = '#6a4a2a'; g.lineWidth = 2; line(g, -78, 8, -2, 8); for (let x = -74; x < -4; x += 9) line(g, x, 5, x, 11);
+  },
+  '冒険の入り江'(g, t) {
+    g.fillStyle = 'rgba(90,205,240,.5)'; oval(g, -32, 2, 48, 17); g.save(); g.translate(-36, -8); g.rotate(Math.sin(t * 1.4) * 0.05); boat(g, 0, 0, 1, '#6a4028', '#fff6e0', '#e8344f', '#2a1f4a'); g.restore();
+    palm(g, 44, 8, 56, t); palm(g, 66, 8, 40, t); g.fillStyle = '#2f9a5a'; oval(g, 54, 6, 26, 8);
+  },
+  'お城の広場'(g, t) {
+    [[-60, -96, '#ff8fb1'], [6, -134, '#fff6a8'], [62, -90, '#8fd3ff']].forEach(([x, y, c], k) => { const u = (t * 0.45 + k / 3) % 1, r = 8 + u * 36; g.globalAlpha = Math.max(0, 1 - u) * 0.9; g.strokeStyle = c; g.lineWidth = 2.4; g.lineCap = 'round'; for (let i = 0; i < 12; i++) { const a = i * TAU / 12; line(g, x + Math.cos(a) * r * 0.45, y + Math.sin(a) * r * 0.45, x + Math.cos(a) * r, y + Math.sin(a) * r); } }); g.globalAlpha = 1;
+  },
+  '氷の王国'(g, t) {
+    const sp = (x, w, h, c) => { g.fillStyle = c; poly(g, x - w, 8, x, h, x + w, 8); g.fillStyle = 'rgba(255,255,255,.45)'; poly(g, x - w * 0.25, 8, x, h, x + w * 0.2, 8); };
+    sp(-62, 10, -32, '#a8e2ff'); sp(62, 11, -38, '#a8e2ff'); sp(-38, 17, -56, '#8fd8ff'); sp(36, 19, -66, '#8fd8ff'); sp(-4, 21, -98, '#b8ecff');
+    for (let i = 0; i < 7; i++) { const u = (t * 0.12 + i / 7) % 1; g.fillStyle = `rgba(255,255,255,${0.95 - u * 0.5})`; circ(g, -66 + i * 22 + Math.sin(t + i) * 5, -106 + u * 108, 2.2); }
+  },
+  'ランタンの塔'(g, t) {
+    g.fillStyle = '#cdb8e8'; poly(g, -34, 8, -31, -72, -19, -72, -16, 8); g.fillStyle = '#e8d8ff'; g.fillRect(-37, -88, 24, 17); g.fillStyle = '#8a5ad0'; poly(g, -40, -88, -25, -114, -10, -88); g.fillStyle = '#ffe27a'; g.fillRect(-28, -84, 6, 9);
+    for (let i = 0; i < 8; i++) { const u = (t * 0.1 + i / 8) % 1, x = -6 + i * 12 + Math.sin(t * 0.7 + i) * 6, y = -6 - u * 108; glow(g, '#ffb04a', x, y, 10, 0.6 * (1 - u * 0.6)); g.fillStyle = `rgba(255,214,120,${1 - u * 0.5})`; rr(g, x - 3.2, y - 4.4, 6.4, 8.8, 2); g.fill(); }
+  },
+  '永遠の子どもの島'(g, t) {
+    glow(g, '#fff6c8', -34, -70, 46, 0.45); g.fillStyle = '#fff3c0'; circ(g, -34, -70, 25); boat(g, -34 + Math.sin(t * 0.5) * 30, -66 + Math.cos(t * 0.5) * 5, 0.55, '#3a2a6a', '#3a2a6a', '#3a2a6a', '#3a2a6a');
+    g.fillStyle = '#5a9a72'; g.beginPath(); g.moveTo(24, 8); g.quadraticCurveTo(34, -30, 56, -26); g.quadraticCurveTo(76, -22, 80, 8); g.closePath(); g.fill(); palm(g, 60, -22, 26, t);
+    for (let i = 0; i < 6; i++) { const a = t * 1.2 - i * 0.28; g.fillStyle = `rgba(255,246,168,${0.95 - i * 0.14})`; star(g, 22 + Math.cos(a) * 34, -62 + Math.sin(a * 1.3) * 16, 3.8 - i * 0.35, a); }
+  },
+};
+// 夢の国を一周するモノレール（かざり。乗ることはできない）
+let RESORT = null;
+function resort() {
+  if (RESORT) return RESORT; const pts = M.resort, p = new Path2D(), len = [0]; pts.forEach((q, i) => i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1])); p.closePath();
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; len.push(len[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+  return (RESORT = { pts, path: p, len, total: len[pts.length] });
+}
+function onResort(R, d) { d = ((d % R.total) + R.total) % R.total; let i = 0; while (i < R.pts.length - 1 && R.len[i + 1] < d) i++; const a = R.pts[i], b = R.pts[(i + 1) % R.pts.length], u = (d - R.len[i]) / (R.len[i + 1] - R.len[i]); return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, Math.atan2(b[1] - a[1], b[0] - a[0])]; }
+function resortLine(g, t) {
+  const R = resort(); g.lineCap = 'butt'; g.lineJoin = 'round';
+  g.strokeStyle = 'rgba(30,18,80,.45)'; g.lineWidth = 9; g.stroke(R.path); g.strokeStyle = '#dfe9ff'; g.lineWidth = 5; g.stroke(R.path); g.setLineDash([3, 10]); g.strokeStyle = '#8fb0f0'; g.lineWidth = 5; g.stroke(R.path); g.setLineDash([]);
+  [['#5b8cff', 0], ['#ff8fb1', 0.5]].forEach(([c, off]) => {
+    for (let j = 0; j < 4; j++) {
+      const [x, y, a] = onResort(R, t * 34 + off * R.total - j * 21); g.save(); g.translate(x, y); g.rotate(a);
+      g.fillStyle = 'rgba(0,0,0,.3)'; rr(g, -10, -4, 20, 11, 4); g.fill(); g.fillStyle = '#fff'; rr(g, -10, -6.5, 20, 11, j === 0 ? 5.5 : 3.4); g.fill(); g.fillStyle = c; g.fillRect(-10, 0.6, 20, 2.6); g.fillStyle = '#2a2f6a'; for (const wx of [-6.4, -1.5, 3.4]) g.fillRect(wx, -4.4, 3.4, 3.6);
+      if (j === 0) { g.fillStyle = '#fff6a8'; circ(g, 9, -1, 1.6); } g.restore();
+    }
+  });
+}
 function dreamLand(g, t) {
   const [cx, cy] = M.dreamAt; path(g, M.dream); g.strokeStyle = `rgba(255,170,240,${0.22 + 0.08 * Math.sin(t * 2)})`; g.lineWidth = 34; g.stroke();
   const q = g.createRadialGradient(cx, cy, 30, cx, cy, 440); q.addColorStop(0, '#b78cff'); q.addColorStop(0.45, '#7a52d0'); q.addColorStop(1, '#4a2f9a'); g.fillStyle = q; g.fill(); g.strokeStyle = '#ffd9f6'; g.lineWidth = 3.4; g.stroke();
   g.lineWidth = 7; RAINBOW.forEach((c, i) => { g.strokeStyle = c; g.globalAlpha = 0.3; g.beginPath(); g.arc(cx, cy + 40, 250 - i * 7, Math.PI * 1.12, Math.PI * 1.88); g.stroke(); }); g.globalAlpha = 1;
   for (let i = 0; i < 26; i++) { const a = rnd(i) * TAU, r = 60 + rnd(i + 40) * 420, al = 0.35 + 0.65 * Math.abs(Math.sin(t * (1 + rnd(i + 3)) + i)); g.globalAlpha = al; g.fillStyle = i % 3 ? '#fff6c8' : '#ffc8f0'; star(g, cx + Math.cos(a) * r, cy + Math.sin(a) * r, 3.5 + rnd(i + 7) * 4, t * 0.6 + i); } g.globalAlpha = 1;
   txt(g, '夢の国', cx + 250, cy - 330, 54, 'rgba(255,225,250,.5)');
+  for (const st of M.stations) if (st.dream && DREAMBG[st.name]) { g.save(); g.translate(st.x, st.y); g.globalAlpha = 0.93; DREAMBG[st.name](g, t); g.restore(); }
+  resortLine(g, t);
 }
 function rail(g, t) {
   g.lineCap = 'round';
@@ -156,9 +247,19 @@ function rail(g, t) {
     else { g.strokeStyle = '#3b2d22'; g.lineWidth = 8; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); g.setLineDash([6, 7]); g.strokeStyle = '#f4e8c8'; g.lineWidth = 3.4; g.stroke(); g.setLineDash([]); }
   }
 }
+// 富士山：地図の背景として大きく描く（線路やマスの下。雪の頂と すそ野が、マスのあいだから見える）
+function fujiBig(g, x, y, t) {
+  g.save(); g.translate(x, y); glow(g, '#e6eeff', 0, -96, 170, 0.34);
+  const q = g.createLinearGradient(0, -140, 0, 0); q.addColorStop(0, '#93a9ff'); q.addColorStop(0.5, '#5f76dc'); q.addColorStop(0.86, 'rgba(84,104,204,.55)'); q.addColorStop(1, 'rgba(84,104,204,0)');
+  g.fillStyle = q; g.beginPath(); g.moveTo(-132, 0); g.quadraticCurveTo(-58, -44, -22, -140); g.lineTo(22, -140); g.quadraticCurveTo(58, -44, 132, 0); g.closePath(); g.fill();
+  g.fillStyle = 'rgba(40,52,130,.22)'; g.beginPath(); g.moveTo(22, -140); g.quadraticCurveTo(58, -44, 132, 0); g.lineTo(44, 0); g.quadraticCurveTo(30, -70, 6, -140); g.closePath(); g.fill();     // かげ
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(-22, -140); g.lineTo(22, -140); g.quadraticCurveTo(31, -115, 43, -92); g.lineTo(30, -101); g.lineTo(18, -83); g.lineTo(6, -99); g.lineTo(-7, -82); g.lineTo(-19, -98); g.lineTo(-31, -85); g.lineTo(-43, -92); g.quadraticCurveTo(-31, -115, -22, -140); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.2)'; g.lineWidth = 2.2; g.lineCap = 'round'; line(g, -9, -80, -34, -30); line(g, 13, -78, 44, -24); line(g, 32, -86, 84, -20);
+  const d = Math.sin(t * 0.22) * 12; g.fillStyle = 'rgba(255,255,255,.8)'; oval(g, -72 + d, -50, 26, 7); oval(g, -55 + d, -57, 16, 7); oval(g, 78 - d, -64, 22, 6); oval(g, 64 - d, -70, 13, 6);
+  g.restore();
+}
 // 名所のかざり
 const MARKS = {
-  fuji(g) { g.fillStyle = '#6d8fe0'; poly(g, -32, 15, -7, -24, 7, -24, 32, 15); g.fillStyle = '#fff'; poly(g, -12, -16, -7, -24, 7, -24, 12, -16, 6, -11, 0, -17, -6, -11); },
   dino(g, t) { g.fillStyle = '#63c24a'; oval(g, -2, 5, 17, 10); poly(g, 6, 2, 12, -20, 20, -19, 17, 5); oval(g, 19, -22, 8, 5.5); poly(g, -14, 2, -34, 10, -13, 12); g.fillRect(-10, 11, 5.5, 10); g.fillRect(4, 11, 5.5, 10); g.fillStyle = '#fff'; circ(g, 21, -23, 1.8); g.fillStyle = '#2f8a3a'; for (let i = 0; i < 4; i++) poly(g, -12 + i * 7, -4, -8.5 + i * 7, -11, -5 + i * 7, -4); },
   tower(g) { g.fillStyle = '#cfe6ff'; poly(g, -6, 18, -2.2, -12, 2.2, -12, 6, 18); g.fillRect(-1, -34, 2, 24); g.fillStyle = '#8fd3ff'; oval(g, 0, -11, 7, 2.8); oval(g, 0, -4, 5.4, 2.2); },
   castle(g) { g.fillStyle = '#f4f6ff'; g.fillRect(-15, 3, 30, 13); g.fillRect(-10, -11, 20, 9); g.fillRect(-5, -23, 10, 7); g.fillStyle = '#6a7a9a'; poly(g, -20, 4, 0, -5, 20, 4); poly(g, -14, -10, 0, -18, 14, -10); poly(g, -8, -22, 0, -30, 8, -22); g.fillStyle = '#8a7a5a'; g.fillRect(-19, 16, 38, 5); },
@@ -174,24 +275,72 @@ const MARKS = {
   shisa(g) { g.fillStyle = '#b0602a'; for (let i = 0; i < 9; i++) { const a = Math.PI * 0.9 + i * Math.PI * 1.2 / 8; circ(g, Math.cos(a) * 13, -1 + Math.sin(a) * 13, 5.4); } g.fillStyle = '#e8a04a'; circ(g, 0, 1, 13); g.fillStyle = '#fff'; circ(g, -5, -3, 3.4); circ(g, 5, -3, 3.4); g.fillStyle = '#2a1f4a'; circ(g, -5, -3, 1.7); circ(g, 5, -3, 1.7); g.fillStyle = '#7a2a1a'; oval(g, 0, 7, 7, 4); g.fillStyle = '#fff'; poly(g, -5, 5, -3, 9, -1, 5); poly(g, 5, 5, 3, 9, 1, 5); },
   lantern(g, t) { glow(g, '#ff9a6a', 0, 0, 26 + Math.sin(t * 3) * 3, 0.5); g.fillStyle = '#3b2d22'; g.fillRect(-6, -17, 12, 4); g.fillRect(-6, 13, 12, 4); g.fillStyle = '#ff4d62'; oval(g, 0, 0, 12, 14); g.strokeStyle = 'rgba(255,220,160,.7)'; g.lineWidth = 1.2; for (const x of [-6, 0, 6]) { g.beginPath(); g.ellipse(0, 0, Math.abs(x) + 1.5, 14, 0, 0, TAU); g.stroke(); } },
   deer(g) { g.fillStyle = '#c08a4a'; oval(g, -2, 6, 13, 7.5); poly(g, 6, 2, 9, -12, 15, -11, 12, 5); oval(g, 14, -13, 6, 4.4); g.fillRect(-10, 11, 3.6, 10); g.fillRect(4, 11, 3.6, 10); g.fillStyle = '#fff'; circ(g, -6, 4, 1.6); circ(g, 0, 7, 1.6); circ(g, -11, 7, 1.4); g.strokeStyle = '#8a5a2a'; g.lineWidth = 1.8; g.lineCap = 'round'; line(g, 12, -16, 9, -25, 5, -27); line(g, 9, -25, 12, -30); line(g, 15, -16, 18, -25, 22, -27); },
+  // ---- ここから：地域の名物（版11） ----
+  melon(g) { g.fillStyle = '#9bd47a'; circ(g, 0, 3, 15); g.strokeStyle = 'rgba(240,255,220,.75)'; g.lineWidth = 1.2; for (const k of [5, 10]) { g.beginPath(); g.ellipse(0, 3, k, 15, 0, 0, TAU); g.stroke(); g.beginPath(); g.ellipse(0, 3, 15, k, 0, 0, TAU); g.stroke(); } g.strokeStyle = '#6a8a3a'; g.lineWidth = 2.6; g.lineCap = 'round'; line(g, 0, -12, 0, -19); line(g, -6, -19, 6, -19); },
+  lavender(g, t) { g.lineCap = 'round'; [[-10, 26], [0, 32], [10, 25]].forEach(([x, h], k) => { const sw = Math.sin(t * 1.6 + k) * 2; g.strokeStyle = '#4f9a4a'; g.lineWidth = 2; line(g, x, 18, x + sw * 0.4, 18 - h * 0.45); g.fillStyle = '#b38cff'; for (let i = 0; i < 5; i++) oval(g, x + sw * (0.4 + i * 0.12) + (i % 2 ? 2.4 : -2.4), 18 - h * 0.45 - i * h * 0.12, 3.4, 2.6); g.fillStyle = '#d6b8ff'; circ(g, x + sw, 18 - h * 1.02, 2.4); }); },
+  cow(g, t, red) { g.fillStyle = red ? '#e8413c' : '#fff'; oval(g, -2, 4, 16, 10); oval(g, 15, -4, 8, 7); g.fillRect(-12, 10, 4.4, 10); g.fillRect(4, 10, 4.4, 10); g.fillStyle = red ? '#2a1f4a' : '#3b2d22'; oval(g, -7, 1, 6, 4.4, 0.3); oval(g, 4, 7, 4.4, 3); circ(g, 17, -6, 1.5); g.fillStyle = red ? '#fff' : '#ffb7c5'; oval(g, 20, -1, 4, 3); g.fillStyle = red ? '#ffd34a' : '#e8d2ac'; poly(g, 10, -10, 9, -16, 13, -11); poly(g, 18, -10, 21, -15, 21, -9); },
+  akabeko(g, t) { g.save(); g.rotate(Math.sin(t * 2) * 0.05); MARKS.cow(g, t, true); g.restore(); },
+  crane(g, t, pink) { const c = pink ? '#ffc4d8' : '#fff'; g.strokeStyle = '#3b2d22'; g.lineWidth = 1.6; g.lineCap = 'round'; line(g, -2, 8, -3, 20); line(g, 3, 8, 5, 20); g.fillStyle = c; oval(g, 0, 3, 13, 8, -0.2); g.strokeStyle = c; g.lineWidth = 4; g.beginPath(); g.moveTo(9, -1); g.quadraticCurveTo(15, -10, 9, -18); g.stroke(); circ(g, 9, -19, 3.6); g.fillStyle = pink ? '#ff8fb1' : '#2a1f4a'; poly(g, -10, 0, -22, 4, -11, 8); g.fillStyle = '#ff3d4a'; circ(g, 8.4, -21.6, 2); g.fillStyle = '#f0a81c'; poly(g, 12, -20, 21, -18, 12, -17); },
+  toki(g, t) { MARKS.crane(g, t, true); },
+  fish(g, t, col, belly) { g.save(); g.rotate(Math.sin(t * 2) * 0.1); g.fillStyle = col; oval(g, 2, 0, 18, 8.5); poly(g, -13, 0, -25, -9, -22, 0, -25, 9); poly(g, -2, -7, 6, -14, 8, -7); g.fillStyle = belly; oval(g, 4, 3.4, 13, 4.2); g.fillStyle = '#fff'; circ(g, 13, -2, 2.6); g.fillStyle = '#16305a'; circ(g, 13.6, -2, 1.3); g.restore(); },
+  salmon(g, t) { MARKS.fish(g, t, '#ff8f7a', '#ffe0d6'); },
+  katsuo(g, t) { MARKS.fish(g, t, '#3f6fd0', '#e6f0ff'); },
+  saba(g, t) { MARKS.fish(g, t, '#3fa0a8', '#eafcff'); },
+  fugu(g, t) { g.save(); g.rotate(Math.sin(t * 2) * 0.1); g.fillStyle = '#e8cfa0'; poly(g, -11, 0, -23, -7, -23, 7); circ(g, 0, 0, 14); g.fillStyle = '#fff'; oval(g, 1, 5.4, 11, 7.4); g.fillStyle = '#8a6a3a'; for (const [x, y] of [[-5, -7], [2, -9], [8, -5], [-9, -1]]) circ(g, x, y, 1.5); g.fillStyle = '#fff'; circ(g, 7, -1, 3); g.fillStyle = '#16305a'; circ(g, 7.6, -1, 1.5); g.fillStyle = '#ff8fa0'; oval(g, 13.4, 3, 2.2, 1.6); g.restore(); },
+  squid(g, t) { g.save(); g.rotate(-0.5 + Math.sin(t * 1.8) * 0.08); g.fillStyle = '#ffe6ea'; poly(g, 0, -24, 10, -8, -10, -8); rr(g, -7, -10, 14, 20, 6); g.fill(); g.strokeStyle = '#ffe6ea'; g.lineWidth = 2.4; g.lineCap = 'round'; for (let i = -2; i <= 2; i++) line(g, i * 2.6, 9, i * 4 + Math.sin(t * 3 + i) * 1.5, 22); g.fillStyle = '#16305a'; circ(g, -3, 4, 1.6); circ(g, 3, 4, 1.6); g.restore(); },
+  snowman(g) { g.fillStyle = '#fff'; circ(g, 0, 8, 12); circ(g, 0, -9, 8.5); g.fillStyle = '#2a1f4a'; circ(g, -3, -11, 1.4); circ(g, 3, -11, 1.4); g.fillStyle = '#ff8a3d'; poly(g, 0, -8, 8, -6.5, 0, -5.5); g.fillStyle = '#e8344f'; g.fillRect(-8, -21, 16, 5); g.fillRect(-5.5, -28, 11, 8); g.fillStyle = '#5b8cff'; circ(g, 0, 4, 1.6); circ(g, 0, 10, 1.6); },
+  lighthouse(g, t) { const a = 0.3 + 0.3 * Math.sin(t * 2.4); g.fillStyle = `rgba(255,240,150,${a})`; poly(g, 0, -17, -34, -27, -34, -9); poly(g, 0, -17, 34, -27, 34, -9); g.fillStyle = '#fff'; poly(g, -7, 18, -4.4, -12, 4.4, -12, 7, 18); g.fillStyle = '#e8344f'; poly(g, -6.1, 8, -5.3, -1, 5.3, -1, 6.1, 8); g.fillStyle = '#2a2f6a'; g.fillRect(-6.5, -15, 13, 3.4); g.fillStyle = '#fff36a'; g.fillRect(-4, -22, 8, 7.4); g.fillStyle = '#e8344f'; poly(g, -6, -22, 0, -29, 6, -22); g.fillStyle = '#8a7a5a'; oval(g, 0, 19, 13, 3.6); },
+  sushi(g) { for (const [x, y, c] of [[-9, 0, '#ff6b5a'], [9, 7, '#ffb04a']]) { g.fillStyle = '#fff'; rr(g, x - 9, y - 2, 18, 10, 4.5); g.fill(); g.fillStyle = c; rr(g, x - 10.5, y - 7.5, 21, 9, 4.5); g.fill(); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 1.2; g.lineCap = 'round'; line(g, x - 5, y - 5.4, x - 2, y - 0.6); line(g, x + 1, y - 5.4, x + 4, y - 0.6); } },
+  onsen(g, t) { g.fillStyle = 'rgba(255,255,255,.92)'; circ(g, 0, 0, 17); g.strokeStyle = '#ff5a4a'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.arc(0, 1, 10.5, 0.12, Math.PI - 0.12); g.stroke(); for (const x of [-5.5, 0, 5.5]) { const w = Math.sin(t * 2.4 + x) * 1.2; g.beginPath(); g.moveTo(x, 5); g.bezierCurveTo(x - 4 + w, 0, x + 4 + w, -5, x + w, -11); g.stroke(); } },
+  kokeshi(g) { g.fillStyle = '#f6e3bd'; rr(g, -7.5, -3, 15, 23, 5); g.fill(); g.fillStyle = '#e8344f'; g.fillRect(-7.5, 3, 15, 3); g.fillRect(-7.5, 12, 15, 3); g.fillStyle = '#f6e3bd'; circ(g, 0, -11, 10); g.fillStyle = '#2a1f4a'; g.beginPath(); g.arc(0, -13, 10, Math.PI * 1.02, Math.PI * 1.98); g.closePath(); g.fill(); circ(g, -3.4, -9.5, 1.2); circ(g, 3.4, -9.5, 1.2); g.fillStyle = '#ff8fa0'; circ(g, 0, -6, 1.3); },
+  steam(g, t, x, y) { g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 1.8; g.lineCap = 'round'; for (const d of [-4, 4]) { const w = Math.sin(t * 2.4 + d) * 1.4; g.beginPath(); g.moveTo(x + d, y); g.bezierCurveTo(x + d - 3 + w, y - 4, x + d + 3 + w, y - 8, x + d + w, y - 12); g.stroke(); } },
+  bowl(g, t, c1, c2, top) { g.fillStyle = c1; g.beginPath(); g.moveTo(-17, -1); g.quadraticCurveTo(-13, 17, 0, 17); g.quadraticCurveTo(13, 17, 17, -1); g.closePath(); g.fill(); g.fillStyle = c2; oval(g, 0, -1, 17, 6); g.fillStyle = top; oval(g, 0, -1, 14, 4.4); MARKS.steam(g, t, 0, -8); },
+  udon(g, t) { MARKS.bowl(g, t, '#3f6fd0', '#fff', '#fff6e0'); g.fillStyle = '#63c24a'; circ(g, -4, -2, 2); circ(g, 4, -0.6, 1.8); g.strokeStyle = '#e8d8b0'; g.lineWidth = 1.2; g.beginPath(); g.arc(-1, -1, 6, 0.3, 2.4); g.stroke(); },
+  ramen(g, t) { MARKS.bowl(g, t, '#e8344f', '#fff', '#ffe07a'); g.fillStyle = '#fff'; circ(g, 5, -1.4, 3.4); g.strokeStyle = '#ff6b8b'; g.lineWidth = 1.2; g.beginPath(); g.arc(5, -1.4, 1.5, 0, TAU); g.stroke(); g.fillStyle = '#63c24a'; circ(g, -5, -1.6, 2); g.fillStyle = '#c98a5a'; oval(g, -1, 1, 3.4, 1.8); },
+  wanko(g, t) { for (let i = 0; i < 3; i++) { const y = 12 - i * 8; g.fillStyle = '#2a1f2a'; g.beginPath(); g.moveTo(-13, y - 5); g.quadraticCurveTo(-10, y + 5, 0, y + 5); g.quadraticCurveTo(10, y + 5, 13, y - 5); g.closePath(); g.fill(); g.fillStyle = '#e8344f'; oval(g, 0, y - 5, 13, 3.4); } g.fillStyle = '#e8d8b8'; oval(g, 0, -9.4, 9, 2.2); MARKS.steam(g, t, 0, -13); },
+  cherry(g, t) { g.save(); g.rotate(Math.sin(t * 1.5) * 0.08); g.strokeStyle = '#5a8a3a'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath(); g.moveTo(-8, 6); g.quadraticCurveTo(-6, -10, 3, -18); g.quadraticCurveTo(8, -8, 9, 8); g.stroke(); g.fillStyle = '#4fae3c'; oval(g, 9, -18, 7, 3.2, 0.3); g.fillStyle = '#e8243f'; circ(g, -8, 9, 8); circ(g, 9, 11, 8); g.fillStyle = 'rgba(255,255,255,.55)'; circ(g, -11, 6, 2.2); circ(g, 6, 8, 2.2); g.restore(); },
+  matsu(g) { g.fillStyle = 'rgba(160,225,255,.45)'; oval(g, 0, 15, 24, 5); g.fillStyle = '#b9a07a'; g.beginPath(); g.moveTo(-17, 15); g.quadraticCurveTo(-13, 0, 0, 0); g.quadraticCurveTo(14, 0, 17, 15); g.closePath(); g.fill(); g.strokeStyle = '#6a4a2a'; g.lineWidth = 2.4; g.lineCap = 'round'; g.beginPath(); g.moveTo(-2, 2); g.quadraticCurveTo(2, -8, -1, -16); g.stroke(); g.fillStyle = '#2f8a4a'; oval(g, -5, -17, 11, 4.4, -0.15); oval(g, 4, -10, 9, 3.6, 0.15); oval(g, -8, -8, 6, 3); },
+  onigiri(g) { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, -17); g.quadraticCurveTo(7, -17, 17, 6); g.quadraticCurveTo(20, 16, 9, 16); g.lineTo(-9, 16); g.quadraticCurveTo(-20, 16, -17, 6); g.quadraticCurveTo(-7, -17, 0, -17); g.closePath(); g.fill(); g.fillStyle = '#22301f'; rr(g, -7.5, 4, 15, 12, 2); g.fill(); },
+  dog(g) { g.fillStyle = '#d99a5a'; poly(g, -13, -8, -11, -20, -4, -13); poly(g, 13, -8, 11, -20, 4, -13); circ(g, 0, 0, 14); g.fillStyle = '#fff6e6'; oval(g, 0, 5, 9, 8); oval(g, -6, -4, 3.4, 2.6); oval(g, 6, -4, 3.4, 2.6); g.fillStyle = '#2a1f4a'; circ(g, -5.5, -2, 1.7); circ(g, 5.5, -2, 1.7); oval(g, 0, 3, 2.6, 2); g.strokeStyle = '#2a1f4a'; g.lineWidth = 1.4; g.lineCap = 'round'; g.beginPath(); g.arc(-2.4, 5.4, 2.4, 0.2, Math.PI - 0.4); g.stroke(); g.beginPath(); g.arc(2.4, 5.4, 2.4, 0.4, Math.PI - 0.2); g.stroke(); },
+  gyoza(g) { for (const [x, y, r] of [[-5, -3, -0.25], [6, 9, 0.2]]) { g.save(); g.translate(x, y); g.rotate(r); g.fillStyle = '#f7e6c0'; g.beginPath(); g.arc(0, 4, 14, Math.PI, 0); g.closePath(); g.fill(); g.strokeStyle = '#d99a4a'; g.lineWidth = 2.6; g.lineCap = 'round'; g.beginPath(); g.arc(0, 4, 13, Math.PI * 1.08, Math.PI * 1.92); g.stroke(); g.restore(); } },
+  daruma(g) { g.fillStyle = '#e8243f'; oval(g, 0, 2, 15, 17); g.fillStyle = '#fbe9d0'; oval(g, 0, -3, 9.5, 8); g.fillStyle = '#2a1f4a'; circ(g, -4, -4, 2.2); circ(g, 4, -4, 2.2); g.strokeStyle = '#2a1f4a'; g.lineWidth = 1.6; g.lineCap = 'round'; line(g, -7, -8.5, -2, -7.5); line(g, 7, -8.5, 2, -7.5); g.strokeStyle = '#ffd34a'; g.lineWidth = 1.8; g.beginPath(); g.arc(0, 8, 6, 0.2, Math.PI - 0.2); g.stroke(); line(g, 0, 9, 0, 15); },
+  peanut(g) { g.fillStyle = '#e8c88a'; oval(g, -5, -6, 9, 8, 0.7); oval(g, 6, 6, 10.5, 9, 0.7); g.strokeStyle = 'rgba(150,110,50,.5)'; g.lineWidth = 1; g.lineCap = 'round'; line(g, -9, -8, -1, -3); line(g, -4, -11, 2, -5); line(g, 1, 4, 11, 10); line(g, 6, 0, 13, 5); },
+  tea(g, t) { g.fillStyle = '#f4f6ff'; poly(g, -11, -5, 11, -5, 8.5, 15, -8.5, 15); g.fillStyle = '#3f8a66'; g.fillRect(-9.8, 4, 19.6, 3); g.fillStyle = '#8fd36a'; oval(g, 0, -5, 11, 3.6); MARKS.steam(g, t, 0, -10); g.fillStyle = '#4fae3c'; oval(g, 16, 11, 7, 3, -0.6); },
+  grapes(g) { g.fillStyle = '#8a4fd0'; for (const [x, y] of [[-8, -6], [0, -6], [8, -6], [-4, 1], [4, 1], [0, 8], [-8, 1.5], [8, 1.5], [-3, 14.5]]) circ(g, x, y, 5); g.fillStyle = 'rgba(255,255,255,.4)'; for (const x of [-9.5, -1.5, 6.5]) circ(g, x, -7.5, 1.5); g.strokeStyle = '#6a4a2a'; g.lineWidth = 2; g.lineCap = 'round'; line(g, 0, -10, 1, -17); g.fillStyle = '#4fae3c'; oval(g, 8, -15, 7, 3.6, -0.3); },
+  gassho(g) { g.fillStyle = '#f6efe0'; g.fillRect(-10, 4, 20, 12); g.fillStyle = '#8a6a3a'; poly(g, -20, 13, 0, -20, 20, 13, 11, 13, 0, -5, -11, 13); g.fillStyle = '#6a4a2a'; g.fillRect(-2.5, 9, 5, 7); g.fillStyle = '#fff'; poly(g, -4.6, -13, 0, -20, 4.6, -13); },
+  shachi(g) { g.fillStyle = '#ffd34a'; g.beginPath(); g.moveTo(-14, 12); g.quadraticCurveTo(-18, -2, -6, -4); g.quadraticCurveTo(6, -4, 9, -18); g.lineTo(19, -24); g.lineTo(15, -14); g.lineTo(22, -9); g.lineTo(13, -8); g.quadraticCurveTo(12, 10, -2, 14); g.closePath(); g.fill(); g.fillStyle = '#f0a81c'; poly(g, -4, -4, 0, -11, 4, -5); g.fillStyle = '#fff'; circ(g, -9, 3, 2.6); g.fillStyle = '#2a1f4a'; circ(g, -9.4, 3.2, 1.3); g.fillStyle = '#8a7a5a'; g.fillRect(-16, 14, 26, 3.4); },
+  glasses(g) { g.strokeStyle = '#2a2f6a'; g.lineWidth = 3; g.lineCap = 'round'; g.fillStyle = 'rgba(200,235,255,.7)'; for (const x of [-11, 11]) { rr(g, x - 8.5, -6.5, 17, 13, 5.5); g.fill(); g.stroke(); } g.beginPath(); g.arc(0, 0, 3, Math.PI, 0); g.stroke(); line(g, -19.5, -3, -24, -8); line(g, 19.5, -3, 24, -8); },
+  pagoda(g) { g.fillStyle = '#8a3a2a'; g.fillRect(-1.2, -32, 2.4, 10); for (let i = 0; i < 4; i++) { const w = 8 + i * 3.4, y = -22 + i * 10; g.fillStyle = '#c0453a'; g.fillRect(-w * 0.62, y + 3.4, w * 1.24, 6.6); g.fillStyle = '#3b3550'; poly(g, -w - 4, y + 4.4, -w * 0.5, y, w * 0.5, y, w + 4, y + 4.4); } g.fillStyle = '#8a7a5a'; g.fillRect(-17, 18, 34, 3); },
+  takoyaki(g) { g.fillStyle = '#e8d2ac'; poly(g, -19, 2, 19, 2, 14, 14, -14, 14); for (const x of [-10, 0, 10]) { g.fillStyle = '#c98a3a'; circ(g, x, 0, 7); g.fillStyle = '#6a3a1a'; oval(g, x, -2.4, 5.4, 3); g.fillStyle = '#63c24a'; circ(g, x - 1.5, -3.4, 1.2); g.fillStyle = '#fff6e0'; circ(g, x + 2, -2.4, 1); } g.strokeStyle = '#b08a5a'; g.lineWidth = 1.6; g.lineCap = 'round'; line(g, 12, -16, 9, -4); },
+  pearl(g, t) { g.fillStyle = '#ffd6e6'; g.beginPath(); g.arc(0, 2, 16, Math.PI, 0); g.closePath(); g.fill(); g.strokeStyle = 'rgba(255,150,190,.7)'; g.lineWidth = 1.2; for (let i = -2; i <= 2; i++) line(g, 0, 2, i * 6, -12 + Math.abs(i) * 2.4); g.fillStyle = '#ffc0d6'; g.beginPath(); g.arc(0, 4, 16, 0, Math.PI); g.closePath(); g.fill(); glow(g, '#ffffff', 0, 3, 11 + Math.sin(t * 3) * 2, 0.5); g.fillStyle = '#fff'; circ(g, 0, 3, 5.4); },
+  whirl(g, t) { g.save(); g.rotate(-t * 0.9); g.fillStyle = 'rgba(120,200,255,.35)'; circ(g, 0, 0, 17); g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2.4; g.lineCap = 'round'; g.beginPath(); for (let i = 0; i <= 44; i++) { const a = i * 0.3, r = 1 + i * 0.34; if (i) g.lineTo(Math.cos(a) * r, Math.sin(a) * r); else g.moveTo(1, 0); } g.stroke(); g.restore(); },
+  peach(g) { g.fillStyle = '#ffb0c0'; g.beginPath(); g.moveTo(0, -15); g.bezierCurveTo(20, -14, 20, 14, 0, 17); g.bezierCurveTo(-20, 14, -20, -14, 0, -15); g.fill(); g.strokeStyle = 'rgba(255,110,140,.7)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(0, -14); g.quadraticCurveTo(5, 0, 0, 16); g.stroke(); g.fillStyle = '#4fae3c'; oval(g, -9, 15, 8, 3.6, 0.5); oval(g, 9, 15, 8, 3.6, -0.5); },
+  momiji(g, t) { g.save(); g.rotate(Math.sin(t * 1.3) * 0.14); g.fillStyle = '#ff5a3d'; const R = [11, 15, 17, 19, 17, 15, 11]; g.beginPath(); g.moveTo(0, 5); for (let k = 0; k < 7; k++) { const a = (k - 3) * 0.72; g.lineTo(Math.sin(a) * R[k], 2 - Math.cos(a) * R[k]); if (k < 6) g.lineTo(Math.sin(a + 0.36) * 6.5, 2 - Math.cos(a + 0.36) * 6.5); } g.closePath(); g.fill(); g.strokeStyle = '#b0382a'; g.lineWidth = 2; g.lineCap = 'round'; line(g, 0, 4, 0, 19); g.restore(); },
+  mikan(g) { g.fillStyle = '#ff9a2e'; oval(g, 0, 3, 15, 13.5); g.fillStyle = 'rgba(255,255,255,.35)'; oval(g, -6, -3, 4.4, 2.6, -0.5); g.fillStyle = '#3f8a3a'; circ(g, 0, -9.5, 2.2); oval(g, 7, -12, 7.5, 3.4, -0.4); },
+  suika(g) { for (const [r, c] of [[20, '#2f9a4a'], [17, '#f4ffe0'], [15, '#ff4d5e']]) { g.fillStyle = c; g.beginPath(); g.arc(0, -6, r, 0.08, Math.PI - 0.08); g.closePath(); g.fill(); } g.fillStyle = '#2a1f4a'; for (const [x, y] of [[-8, -1], [0, 2], [8, -1], [-4, 5], [4, 5]]) oval(g, x, y, 1.3, 2); },
+  turtle(g, t) { g.save(); g.rotate(-0.4 + Math.sin(t * 1.2) * 0.1); const f = Math.sin(t * 2.4) * 0.3; g.fillStyle = '#7ac29a'; for (const s of [-1, 1]) { g.save(); g.translate(s * 9, -7); g.rotate(s * (0.9 + f)); oval(g, 0, -8, 4.4, 10); g.restore(); oval(g, s * 9, 12, 3.4, 6, s * -0.6); } oval(g, 0, -17, 5.4, 6.4); g.fillStyle = '#3f8a66'; oval(g, 0, 0, 12, 14.5); g.strokeStyle = 'rgba(220,255,230,.55)'; g.lineWidth = 1.3; g.beginPath(); g.moveTo(0, -14); g.lineTo(0, 14); g.moveTo(-11, -4); g.lineTo(11, -4); g.moveTo(-11, 5); g.lineTo(11, 5); g.stroke(); g.restore(); },
+  hibiscus(g, t) { g.save(); g.rotate(Math.sin(t) * 0.1); g.fillStyle = '#3f9a4a'; oval(g, -15, 12, 8, 3.6, -0.6); g.fillStyle = '#ff3d6e'; for (let i = 0; i < 5; i++) { const a = i * TAU / 5 - Math.PI / 2; oval(g, Math.cos(a) * 9, Math.sin(a) * 9, 9.5, 7, a); } g.fillStyle = '#ff9ab8'; circ(g, 0, 0, 5); g.strokeStyle = '#ffd34a'; g.lineWidth = 2.4; g.lineCap = 'round'; line(g, 0, 0, 9, -12); g.fillStyle = '#ffe27a'; circ(g, 9, -12, 3); g.restore(); },
 };
-function marks(g, t, vis) { for (const [k, x, y] of M.marks) { if (!MARKS[k] || !vis({ x, y })) continue; g.save(); g.translate(x, y); g.scale(1.25, 1.25); g.globalAlpha = 0.92; MARKS[k](g, t); g.restore(); } }
+// 飾りは、線路やマスの下に描く。場所と大きさは地図データ（駅やマスにかからない空き地）で決めてある
+function marks(g, t, vis) { for (const [k, x, y, sc] of M.marks) { if (!MARKS[k] || !vis({ x, y })) continue; const z = sc || 1.25; g.save(); g.translate(x, y); g.scale(z, z); g.globalAlpha = 0.94; MARKS[k](g, t + x * 0.01); g.restore(); } }
 const SQ = { b: ['#5aa8ff', '#1f6fe0'], r: ['#ff7a8c', '#e0283f'], c: ['#ffe07a', '#f0a81c'], q: ['#c79aff', '#7a3fd0'], g: ['#7ae8a0', '#1f9a58'] };
 function square(g, n, t, trap) {
-  const R = 14, c = SQ[n.type], { x, y } = n; g.fillStyle = 'rgba(0,0,0,.3)'; circ(g, x, y + 3, R);
-  const q = g.createLinearGradient(0, y - R, 0, y + R); q.addColorStop(0, c[0]); q.addColorStop(1, c[1]); g.fillStyle = q; circ(g, x, y, R); g.strokeStyle = '#fff'; g.lineWidth = 2.4; g.beginPath(); g.arc(x, y, R, 0, TAU); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,.3)'; oval(g, x - 4, y - 6.5, 6, 3, -0.5);
+  const R = n.type === 'b' || n.type === 'r' ? 9.5 : 13, c = SQ[n.type], { x, y } = n; g.fillStyle = 'rgba(0,0,0,.3)'; circ(g, x, y + R * 0.2, R);   // 青と赤は小さく（駅が主役）
+  const q = g.createLinearGradient(0, y - R, 0, y + R); q.addColorStop(0, c[0]); q.addColorStop(1, c[1]); g.fillStyle = q; circ(g, x, y, R); g.strokeStyle = '#fff'; g.lineWidth = R < 12 ? 1.8 : 2.4; g.beginPath(); g.arc(x, y, R, 0, TAU); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.3)'; oval(g, x - R * 0.29, y - R * 0.46, R * 0.43, R * 0.21, -0.5);
   if (n.type === 'c') { g.save(); g.translate(x, y); g.rotate(-0.18); g.fillStyle = '#fff'; rr(g, -6, -8.5, 12, 17, 2.5); g.fill(); g.fillStyle = '#ff6b8b'; circ(g, 0, 0, 3.4); g.restore(); }
-  else if (n.type === 'q') txt(g, '？', x, y + 1, 17, '#fff');
+  else if (n.type === 'q') txt(g, '？', x, y + 1, 16, '#fff');
   else if (n.type === 'g') { g.fillStyle = '#fff36a'; star(g, x, y, 9, Math.sin(t * 2 + n.id) * 0.3); }
-  else { g.fillStyle = '#fff'; g.fillRect(x - 7, y - 2, 14, 4); if (n.type === 'b') g.fillRect(x - 2, y - 7, 4, 14); }
-  if (trap) { glow(g, '#a55cff', x, y, 30 + Math.sin(t * 5) * 4, 0.8); g.fillStyle = 'rgba(20,6,40,.9)'; circ(g, x, y, R + 2); g.fillStyle = '#ffe9a8'; poly(g, x - 9, y - 4, x - 2, y - 1, x - 8, y + 3); poly(g, x + 9, y - 4, x + 2, y - 1, x + 8, y + 3); }
+  if (trap) { glow(g, '#a55cff', x, y, 30 + Math.sin(t * 5) * 4, 0.8); g.fillStyle = 'rgba(20,6,40,.9)'; circ(g, x, y, 16); g.fillStyle = '#ffe9a8'; poly(g, x - 9, y - 4, x - 2, y - 1, x - 8, y + 3); poly(g, x + 9, y - 4, x + 2, y - 1, x + 8, y + 3); }
 }
 function badge(g, x, y, col, draw) { g.fillStyle = 'rgba(0,0,0,.3)'; circ(g, x, y + 1.5, 8); g.fillStyle = col; circ(g, x, y, 8); g.save(); g.translate(x, y); draw(); g.restore(); }
+// 駅の大きさ：2＝大都市（物件13件から）／1＝都市（7件から。新幹線の駅は6件から）／0＝地方
+const cityOf = st => st.dream ? 0 : st.props.length >= 13 ? 2 : st.props.length >= 7 || (st.shin && st.props.length >= 6) ? 1 : 0;
+function clock(g, x, y, r) { g.fillStyle = '#fff'; circ(g, x, y, r); g.strokeStyle = '#2a2f6a'; g.lineWidth = r * 0.3; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); g.lineCap = 'round'; line(g, x, y - r * 0.55, x, y, x + r * 0.45, y + r * 0.18); }
 function station(g, st, S, z, t) {
-  const { x, y } = st, own = st.props.map(p => S ? S.owner[p] : -1), mono = own[0] >= 0 && own.every(o => o === own[0]) ? own[0] : -1;
-  if (st.shin) { g.fillStyle = 'rgba(140,215,255,.55)'; oval(g, x, y + 11, 27, 10); }
-  g.fillStyle = 'rgba(0,0,0,.3)'; oval(g, x, y + 11, 21, 8);
+  const { x, y } = st, own = st.props.map(p => S ? S.owner[p] : -1), mono = own[0] >= 0 && own.every(o => o === own[0]) ? own[0] : -1, big = cityOf(st);
+  if (st.shin) { g.fillStyle = 'rgba(140,215,255,.55)'; oval(g, x, y + 11, 27 + big * 4, 10); }
+  g.fillStyle = 'rgba(0,0,0,.3)'; oval(g, x, y + 11, 21 + big * 4, 8);
   if (st.name === 'お城の広場') {                      // 夢の国のお城
     glow(g, '#ffc8f0', x, y - 20, 70 + Math.sin(t * 3) * 5, 0.5); g.fillStyle = '#f6efff'; g.fillRect(x - 21, y - 8, 42, 22); g.fillRect(x - 25, y - 22, 10, 36); g.fillRect(x + 15, y - 22, 10, 36); g.fillRect(x - 7, y - 34, 14, 40);
     g.fillStyle = mono >= 0 ? COL[mono] : '#5b8cff'; poly(g, x - 28, y - 21, x - 20, y - 40, x - 12, y - 21); poly(g, x + 12, y - 21, x + 20, y - 40, x + 28, y - 21); g.fillStyle = mono >= 0 ? COL[mono] : '#ff8fc8'; poly(g, x - 10, y - 33, x, y - 58, x + 10, y - 33);
@@ -201,14 +350,30 @@ function station(g, st, S, z, t) {
     g.fillStyle = mono >= 0 ? COL[mono] : '#a55cff'; g.beginPath(); g.moveTo(x - 22, y - 7); g.quadraticCurveTo(x - 6, y - 14, x, y - 28); g.quadraticCurveTo(x + 6, y - 14, x + 22, y - 7); g.closePath(); g.fill();
     g.fillStyle = '#7a5ab8'; rr(g, x - 4.5, y + 1, 9, 12, 4); g.fill(); g.fillStyle = '#ffe27a'; star(g, x, y - 31, 5.5, t + st.id);
   } else {
-    g.fillStyle = st.fukui ? '#fff3c2' : '#fff'; rr(g, x - 17, y - 9, 34, 22, 4); g.fill();
-    g.fillStyle = mono >= 0 ? COL[mono] : st.fukui ? '#e8743c' : '#5b6bd0'; poly(g, x - 22, y - 7, x, y - 24, x + 22, y - 7);
-    g.fillStyle = '#7a5a3a'; rr(g, x - 4.5, y + 1, 9, 12, 3); g.fill(); g.fillStyle = '#ffe9a0'; g.fillRect(x - 13, y - 3, 6, 6); g.fillRect(x + 7, y - 3, 6, 6);
+    const wall = st.fukui ? '#fff3c2' : '#fff', acc = mono >= 0 ? COL[mono] : st.fukui ? '#e8743c' : '#5b6bd0', lit = '#ffe9a0', glass = '#4a5ab8';
+    if (big === 2) {                                   // 大都市：駅ビル（うしろに高いビル、手前に駅の入口）
+      g.fillStyle = '#d6e0ff'; rr(g, x - 23, y - 33, 17, 32, 2.5); g.fill(); g.fillStyle = '#eef2ff'; rr(g, x + 3, y - 43, 19, 42, 2.5); g.fill();
+      g.fillStyle = acc; g.fillRect(x - 23, y - 33, 17, 3.5); g.fillRect(x + 3, y - 43, 19, 3.5);
+      g.fillStyle = lit; for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) if ((r + c + st.id) % 4) g.fillRect(x - 20 + c * 7, y - 27 + r * 5, 4, 3); for (let r = 0; r < 5; r++) for (let c = 0; c < 2; c++) if ((r * 2 + c + st.id) % 5) g.fillRect(x + 6.5 + c * 7.5, y - 37 + r * 5, 4.5, 3);
+      g.fillStyle = wall; rr(g, x - 27, y - 9, 54, 22, 3.5); g.fill(); g.fillStyle = acc; rr(g, x - 28.5, y - 13, 57, 5.5, 2); g.fill();
+      g.fillStyle = glass; rr(g, x - 8, y + 1, 16, 12, 3); g.fill(); g.fillStyle = lit; for (const dx of [-22, -15, 10.5, 17.5]) g.fillRect(x + dx, y - 4, 4.5, 6);
+      clock(g, x - 1.5, y - 20, 4.6);
+    } else if (big === 1) {                            // 都市：平らな屋根の駅舎と、まんなかの時計台
+      g.fillStyle = wall; rr(g, x - 8.5, y - 26, 17, 16, 2.5); g.fill(); g.fillStyle = acc; rr(g, x - 10.5, y - 29, 21, 4.5, 1.8); g.fill();
+      g.fillStyle = wall; rr(g, x - 23, y - 9, 46, 22, 3.5); g.fill(); g.fillStyle = acc; rr(g, x - 24.5, y - 12.5, 49, 5, 2); g.fill();
+      g.fillStyle = glass; rr(g, x - 7, y + 1, 14, 12, 3); g.fill(); g.fillStyle = lit; for (const dx of [-19, -12.5, 8, 14.5]) g.fillRect(x + dx, y - 4, 4.5, 6);
+      clock(g, x, y - 19, 4.4);
+    } else {                                           // 地方：三角屋根の駅舎（屋根に時計）
+      g.fillStyle = wall; rr(g, x - 17, y - 9, 34, 22, 4); g.fill();
+      g.fillStyle = acc; poly(g, x - 22, y - 7, x, y - 24, x + 22, y - 7);
+      g.fillStyle = '#7a5a3a'; rr(g, x - 4.5, y + 1, 9, 12, 3); g.fill(); g.fillStyle = lit; g.fillRect(x - 13, y - 3, 6, 6); g.fillRect(x + 7, y - 3, 6, 6);
+      clock(g, x, y - 13.5, 3.3);
+    }
   }
-  if (mono >= 0 && st.name !== 'お城の広場') { const cy = st.dream ? -10 : 0; g.fillStyle = '#ffe27a'; poly(g, x - 9, y - 24 + cy, x - 11, y - 36 + cy, x - 5, y - 30 + cy, x, y - 39 + cy, x + 5, y - 30 + cy, x + 11, y - 36 + cy, x + 9, y - 24 + cy); }
+  if (mono >= 0 && st.name !== 'お城の広場') { const cy = st.dream ? -10 : [0, -7, -21][big]; g.fillStyle = '#ffe27a'; poly(g, x - 9, y - 24 + cy, x - 11, y - 36 + cy, x - 5, y - 30 + cy, x, y - 39 + cy, x + 5, y - 30 + cy, x + 11, y - 36 + cy, x + 9, y - 24 + cy); }
   const k = st.props.length, gap = Math.min(8, 40 / Math.max(1, k - 1)), dot = Math.min(3.4, gap * 0.55); own.forEach((o, i) => { g.fillStyle = o >= 0 ? COL[o] : 'rgba(255,255,255,.35)'; circ(g, x + (i - (k - 1) / 2) * gap, y + 19, dot); });
-  if (st.shop) badge(g, x + 21, y - 16, '#ffc93c', () => { g.rotate(-0.2); g.fillStyle = '#7a4a10'; rr(g, -3, -4.5, 6, 9, 1.4); g.fill(); });
-  if (st.air) badge(g, x - 21, y - 16, '#8fd3ff', () => { g.rotate(-0.5); g.fillStyle = '#16305a'; rr(g, -5.5, -1.3, 11, 2.6, 1.3); g.fill(); poly(g, -1.5, 0, 1.5, 0, -1.5, 5.5, -3.5, 5.5); poly(g, -1.5, 0, 1.5, 0, -1.5, -5.5, -3.5, -5.5); });
+  if (st.shop) badge(g, x + 21 + big * 4, y - 16 - big * 2, '#ffc93c', () => { g.rotate(-0.2); g.fillStyle = '#7a4a10'; rr(g, -3, -4.5, 6, 9, 1.4); g.fill(); });
+  if (st.air) badge(g, x - 21 - big * 4, y - 16 - big * 2, '#8fd3ff', () => { g.rotate(-0.5); g.fillStyle = '#16305a'; rr(g, -5.5, -1.3, 11, 2.6, 1.3); g.fill(); poly(g, -1.5, 0, 1.5, 0, -1.5, 5.5, -3.5, 5.5); poly(g, -1.5, 0, 1.5, 0, -1.5, -5.5, -3.5, -5.5); });
 }
 // ライブ・パレードの会場のしるし
 function festMark(g, n, kind, t) {
@@ -238,6 +403,7 @@ function map(g, cam, W, H, S, v, t) {
   const vis = n => Math.abs(n.x - cam.x) < W / cam.z + 90 && Math.abs(n.y - cam.y) < H / cam.z + 90;
   if (!v.calm) waves(g, cam, W, H, t);
   land(g, t, se); if (vis({ x: M.dreamAt[0], y: M.dreamAt[1] }) || cam.z < 0.5) dreamLand(g, t);
+  if (M.fuji && vis({ x: M.fuji[0], y: M.fuji[1] - 60 })) fujiBig(g, M.fuji[0], M.fuji[1], t);
   marks(g, t, vis); rail(g, t);
   const traps = S ? S.traps : null;
   for (const n of M.nodes) if (n.type !== 's' && vis(n)) square(g, n, t, traps && traps[n.id]);
@@ -245,16 +411,8 @@ function map(g, cam, W, H, S, v, t) {
   for (const n of M.stations) if (vis(n)) station(g, n, S, cam.z, t);
   if (S && S.fest && vis(M.nodes[S.fest.node])) festMark(g, M.nodes[S.fest.node], S.fest.kind, t);
   const grow = Math.max(1, 0.5 / cam.z);
-  if (v.opts) for (const o of v.opts) { const n = M.nodes[o], on = o === v.pick, r = ((n.type === 's' ? 30 : 21) + Math.sin(t * 6 + o) * 2.5) * grow; g.strokeStyle = on ? '#fff36a' : v.optKind ? '#8ff0ff' : '#fff'; g.lineWidth = (on ? 6 : 3.4) * grow; g.beginPath(); g.arc(n.x, n.y, r, 0, TAU); g.stroke(); if (on) { g.fillStyle = 'rgba(255,243,106,.28)'; circ(g, n.x, n.y, r); } }
+  if (v.opts) for (const o of v.opts) { const n = M.nodes[o], on = o === v.pick, r = ((n.type === 's' ? 30 : n.type === 'b' || n.type === 'r' ? 17.5 : 21) + Math.sin(t * 6 + o) * 2.5) * grow; g.strokeStyle = on ? '#fff36a' : v.optKind ? '#8ff0ff' : '#fff'; g.lineWidth = (on ? 6 : 3.4) * grow; g.beginPath(); g.arc(n.x, n.y, r, 0, TAU); g.stroke(); if (on) { g.fillStyle = 'rgba(255,243,106,.28)'; circ(g, n.x, n.y, r); } }
   if (v.dest >= 0) { const n = M.nodes[v.dest]; for (let i = 0; i < 2; i++) { const u = (t * 0.7 + i / 2) % 1; g.strokeStyle = `rgba(255,95,141,${1 - u})`; g.lineWidth = 5 * grow; g.beginPath(); g.arc(n.x, n.y, (24 + u * 40) * grow, 0, TAU); g.stroke(); } }
-  // 駅の名前（拡大に合わせて、読める大きさにする）
-  const fz = Math.max(12 / cam.z, Math.min(17, 14 / cam.z));
-  for (const n of M.stations) {
-    if (!vis(n)) continue; const key = n.id === v.dest || (v.opts && v.opts.includes(n.id)) || (S && S.fest && S.fest.node === n.id);
-    if (cam.z < 0.34 && !key && !BIG.includes(n.name)) continue;
-    if (cam.z < 0.62 && !key && (n.fukui || n.dream) && !BIG.includes(n.name)) continue;
-    outlined(g, n.name, n.x, n.y + 22 + fz * 0.62, fz, n.id === v.dest ? '#ffb0c8' : n.dream ? '#ffd6f5' : n.fukui ? '#ffe9a0' : '#fff');
-  }
   if (v.dest >= 0) { const n = M.nodes[v.dest], s = Math.max(1, 0.62 / cam.z), by = n.y - 26 - Math.abs(Math.sin(t * 3)) * 6; g.save(); g.translate(n.x, by); g.scale(s, s); g.fillStyle = '#fff'; g.fillRect(-2, -40, 4, 40); g.fillStyle = '#ff3d6e'; poly(g, 2, -40, 34, -31, 2, -21); txt(g, '目', 13, -30.5, 11, '#fff'); g.restore(); }
   // コマ
   const at = new Map(); v.tok.forEach((p, i) => { const k = Math.round(p.x) + ',' + Math.round(p.y); if (!at.has(k)) at.set(k, []); at.get(k).push(i); });
@@ -271,6 +429,14 @@ function map(g, cam, W, H, S, v, t) {
     if (v.fairy === i) fairy(g, x - 27 * s, y - 34 * s, 0.34 * s, t + i);
     if (v.rest && v.rest[i]) outlined(g, 'Zzz', x + 14 * s, y - 46 * s - Math.sin(t * 2) * 3, 12 * s, '#cfe6ff');
     if (i === v.actor && !p.moving) { const ay = y - 50 * s - Math.abs(Math.sin(t * 5)) * 5; g.fillStyle = COL[i]; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 9 * s, ay - 10 * s); g.lineTo(x + 9 * s, ay - 10 * s); g.lineTo(x, ay); g.closePath(); g.fill(); g.stroke(); }
+  }
+  // 駅の名前：駅の絵の上に重ねて、大きく描く（コマの後に描くので、人がいても読める。拡大に合わせて、読める大きさにする）
+  const fz = Math.max(13 / cam.z, Math.min(21, 18 / cam.z));
+  for (const n of M.stations) {
+    if (!vis(n)) continue; const key = n.id === v.dest || (v.opts && v.opts.includes(n.id)) || (S && S.fest && S.fest.node === n.id);
+    if (cam.z < 0.34 && !key && !BIG.includes(n.name)) continue;
+    if (cam.z < 0.62 && !key && (n.fukui || n.dream) && !BIG.includes(n.name)) continue;
+    outlined(g, n.name, n.x, n.y + 4, fz, n.id === v.dest ? '#ffb0c8' : n.dream ? '#ffd6f5' : n.fukui ? '#ffe9a0' : '#fff');
   }
   for (const f of v.floats) { const u = (performance.now() - f.t0) / 1400; if (u >= 0 && u < 1) { g.globalAlpha = u > 0.7 ? (1 - u) / 0.3 : 1; outlined(g, f.text, f.x, f.y - 46 * s - u * 40 / cam.z, 19 / cam.z, f.col); g.globalAlpha = 1; } }
   g.restore();

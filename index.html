@@ -9,12 +9,12 @@
 <meta name="apple-mobile-web-app-title" content="てつたびナイト">
 <meta name="theme-color" content="#0b1026">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#0b1026"><link rel="apple-touch-icon" href="icon.png?v=10"><link rel="icon" href="icon.png?v=10"><link rel="manifest" href="app.webmanifest?v=10">
-<link rel="icon" href="icon.png?v=10">
+<meta name="theme-color" content="#0b1026"><link rel="apple-touch-icon" href="icon.png?v=11"><link rel="icon" href="icon.png?v=11"><link rel="manifest" href="app.webmanifest?v=11">
+<link rel="icon" href="icon.png?v=11">
 <title>あおりんご てつたびナイト</title>
-<link rel="preload" href="moji.woff?v=10" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="moji.woff?v=11" as="font" type="font/woff" crossorigin>
 <style>
-@font-face{font-family:"Kaisei Decol";src:url("moji.woff?v=10") format("woff");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Kaisei Decol";src:url("moji.woff?v=11") format("woff");font-weight:100 900;font-display:swap}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#0b1026;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;font-family:"Kaisei Decol","Hiragino Mincho ProN","Noto Serif JP",serif;font-weight:800;color:#fff;font-size:16px}
 #cv,#fx{position:fixed;inset:0;width:100%;height:100%;display:block}
@@ -106,6 +106,7 @@ input.need{outline:3px solid #ff6b8b}
 #banner.on{display:block;animation:pop .32s cubic-bezier(.2,1.5,.4,1)}
 #banner h2{margin:2px 0 3px;font-size:22px;line-height:1.35;text-wrap:balance}
 #banner p{margin:0;font-size:14.5px;line-height:1.55;white-space:pre-line;text-wrap:balance}
+#banner .tap{display:block;margin-top:7px;font-size:12.5px;font-weight:700;color:#7a6aa8;animation:tapb 1.1s ease-in-out infinite}@keyframes tapb{50%{opacity:.3}}
 #banner canvas{display:block;margin:0 auto}
 #banner small{display:block;font-size:11px;color:#7a7aa0;margin-top:3px}
 @keyframes pop{from{transform:translate(-50%,-50%) scale(.6);opacity:0}}
@@ -155,7 +156,7 @@ tr.me td:first-child{color:#ffe27a}
   <div class="row" id="again"></div>
   <div class="row"><button class="main" id="bSolo">ひとりで遊ぶ</button></div>
   <div class="row"><button class="main gold" id="bNew">部屋をつくる</button><button class="main gold" id="bJoin">部屋にはいる</button></div>
-  <div class="row"><button class="sub" id="bHow">あそびかた</button><button class="sub" id="bBgm">音楽</button><button class="sub" id="bFull">全画面</button></div>
+  <div class="row"><button class="sub" id="bRank">ランキング</button><button class="sub" id="bHow">あそびかた</button><button class="sub" id="bBgm">音楽</button><button class="sub" id="bFull">全画面</button></div>
   <div class="links"><span class="ver" id="ver"></span></div>
 </section>
 
@@ -186,18 +187,20 @@ tr.me td:first-child{color:#ffe27a}
 <div class="pop" id="menu"><div class="box" id="menuBox"></div></div>
 <div class="pop" id="help"><div class="box" id="helpBox"></div></div>
 <div class="pop" id="ask"><div class="box" id="askBox"></div></div>
+<div class="pop" id="sure"><div class="box" id="sureBox"></div></div>
 <div id="banner" role="status"></div>
 <canvas id="fx"></canvas>
 <div id="toast" role="status"></div><div id="net">つながりを待っています…</div>
-<script src="talk.js?v=10"></script>
-<script src="bgm.js?v=10"></script>
-<script src="hai.js?v=10"></script>
-<script src="hanabi.js?v=10"></script>
-<script src="map.js?v=10"></script>
-<script src="draw.js?v=10"></script>
-<script src="engine.js?v=10"></script>
-<script src="room.js?v=10"></script>
-<script src="words.js?v=10"></script>
-<script src="game.js?v=10"></script>
+<script src="talk.js?v=11"></script>
+<script src="bgm.js?v=11"></script>
+<script src="hai.js?v=11"></script>
+<script src="hanabi.js?v=11"></script>
+<script src="map.js?v=11"></script>
+<script src="draw.js?v=11"></script>
+<script src="engine.js?v=11"></script>
+<script src="room.js?v=11"></script>
+<script src="words.js?v=11"></script>
+<script src="ranking.js?v=11"></script>
+<script src="game.js?v=11"></script>
 </body>
 </html>
