@@ -61,7 +61,9 @@ const SKILL = [
 ];
 const HAND = 8, MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3], FUKUI = stations.filter(s => s.fukui).map(s => s.id), START = M.byName['福井'], GATE = M.byName['夢の国ゲート'], CASTLE = M.byName['お城の広場'];
 const STAMP_AT = [5, 10, 15, 20, 30, 40, 50, 65, 80, 100, 120, stations.length], BAND = [0, 1, 3], DREAMERS = [2, 4, 5, 6], WHO = M.WHO;
-const BLUE = { 4: 1, 5: 1, 6: 0.8, 7: 1.3, 8: 1.5, 9: 1, 10: 1.2, 11: 1.1, 12: 1.3, 1: 1.4, 2: 0.8, 3: 1 }, RED = { 4: 1, 5: 0.9, 6: 1.1, 7: 0.9, 8: 0.9, 9: 1.2, 10: 0.8, 11: 1, 12: 1.2, 1: 1.2, 2: 1.4, 3: 1 };
+// 青マス・赤マスの月ごとの倍率。夏（7〜9月）は青が多く赤が少ない。冬（12〜2月）はその逆。あいだの月は少しずつ移る
+const BLUE = { 4: 1, 5: 1.1, 6: 1.3, 7: 1.6, 8: 2, 9: 1.5, 10: 1, 11: 0.8, 12: 0.6, 1: 0.5, 2: 0.5, 3: 0.8 }, RED = { 4: 1, 5: 0.9, 6: 0.8, 7: 0.6, 8: 0.5, 9: 0.7, 10: 1, 11: 1.2, 12: 1.6, 1: 2, 2: 1.7, 3: 1.2 };
+const tide = S => [BLUE[MONTHS[S.mi]], RED[MONTHS[S.mi]]];
 const yf = S => 1 + (S.year - 1) * 0.5, month = S => MONTHS[S.mi], round = v => Math.round(v / 10) * 10, handMax = p => p.char === 3 ? 10 : HAND;
 const fmt = v => { const a = Math.abs(Math.round(v)), oku = Math.floor(a / 10000), man = a % 10000; return (v < 0 ? '−' : '') + (oku ? oku.toLocaleString('en-US') + '億' : '') + (man || !oku ? man + '万' : '') + '円'; };
 const sprint = S => S.year === S.cfg.years && S.mi >= 9;   // 最後の年の1〜3月は、賞金が2倍
@@ -144,7 +146,7 @@ function giveFairy(S, i) { if (S.tanuki === i) kingHome(S); S.fairy = i; S.fairy
 function hop(S, i, to) { S.seats[i].at = to; S.out.push({ e: 'fly', s: i, to }); }   // 飛んで動く（着いた時のことは起きない）
 
 // ---------- 進めるマス ----------
-// ちょうど n 歩（来た道をすぐには戻らない。行き止まりは戻れる）。目的地は、手前で足りれば止まれる
+// ちょうど n 歩（来た道をすぐには戻らない。行き止まりは戻れる）。目的地も、数がぴったりの時だけ止まれる（通りすぎるだけでは着かない）
 function options(S, from, n) {
   const ends = new Map(); let front = [[from, -1, [from]]]; const others = S.seats.map((p, i) => i === S.turn ? -1 : p.at), hasTan = S.tanuki === S.turn;
   const meets = path => path.slice(1).some(x => others.includes(x));
@@ -154,13 +156,12 @@ function options(S, from, n) {
       let l = nodes[at].next.filter(x => x !== prev); if (!l.length) l = nodes[at].next;
       for (const x of l) {
         const np = path.concat(x), key = x + ',' + at;
-        if (x === S.dest) { const old = ends.get(x); if (!old || np.length < old.length || (hasTan && meets(np) && !meets(old))) ends.set(x, np); }
         const old = next.get(key); if (!old || (hasTan && meets(np) && !meets(old[2]))) next.set(key, [x, at, np]);
       }
     }
     front = [...next.values()];
   }
-  for (const [at, , path] of front) { if (at === S.dest && ends.has(at)) continue; if (at === from) continue; const old = ends.get(at); if (!old || (hasTan && meets(path) && !meets(old))) ends.set(at, path); }
+  for (const [at, , path] of front) { if (at === from) continue; const old = ends.get(at); if (!old || (hasTan && meets(path) && !meets(old))) ends.set(at, path); }
   if (!ends.size) ends.set(from, [from]);
   return [...ends.entries()].map(([to, path]) => ({ to, path })).sort((a, b) => a.to - b.to);
 }
@@ -572,7 +573,7 @@ function think(S, i) {
       if (has('sky') && air != null && far - d[air] >= 10) return ev('c', at('sky'));
       if (has('five') && far >= 14) return ev('c', at('five'));
       if (has('three') && far >= 9) return ev('c', at('three'));
-      if (has('two') && far >= 6) return ev('c', at('two'));
+      if (has('two') && far >= 7) return ev('c', at('two'));
       if (has('rocket') && far >= 26) return ev('c', at('rocket'));
       if (has('hour') && far <= 12) return ev('c', at('hour'));
       if (lv > 0) {
@@ -600,7 +601,7 @@ function think(S, i) {
   if (S.phase === 'move') {
     const score = o => {
       const n = nodes[o.to]; let v = o.to === S.dest ? 1e6 : -d[o.to] * (lv === 0 ? 70 : 100);
-      if (S.traps[o.to]) v -= 150; else if (n.type === 'b') v += 90; else if (n.type === 'r') v -= p.cards.includes(CI.charm) ? 0 : 110; else if (n.type === 'c') v += p.cards.length < handMax(p) ? 120 : 20; else if (n.type === 'q') v += n.dream ? 110 : 60; else if (n.type === 'g') v += 100;
+      if (S.traps[o.to]) v -= 150; else if (n.type === 'b') v += 90 * BLUE[month(S)]; else if (n.type === 'r') v -= p.cards.includes(CI.charm) ? 0 : 110 * RED[month(S)]; else if (n.type === 'c') v += p.cards.length < handMax(p) ? 120 : 20; else if (n.type === 'q') v += n.dream ? 110 : 60; else if (n.type === 'g') v += 100;
       else if (lv > 0) { const free = n.props.filter(x => S.owner[x] === -1 && props[x].price <= p.money); v += lv > 1 ? Math.min(330, free.reduce((a, x) => a + props[x].price * props[x].rate / 3000, 0) + (free.length && free.length === n.props.length && free.reduce((a, x) => a + props[x].price, 0) <= p.money ? 150 : 0)) : Math.min(120, free.length * 40); if (n.shop) v += 30; if (!p.stamps[o.to]) v += 40; if (S.fest && S.fest.node === o.to && !S.fest.got[i]) v += 250; }
       if (S.tanuki === i && o.path.slice(1).some(x => S.seats.some((q, k) => k !== i && q.at === x))) v += 260;
       else if (lv > 1 && S.tanuki >= 0 && S.tanuki !== i && dist(S.seats[S.tanuki].at)[o.to] <= 3) v -= 80;
@@ -640,5 +641,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, think, options, CARDS, CI, HAND, SKILL, STAMP_AT, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);
