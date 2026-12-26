@@ -2,7 +2,7 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 21, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const VER = 22, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
 const RULE = 18, SELL = 20, UP = 21, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
@@ -256,7 +256,7 @@ function show() {
 }
 
 // ---------- 出来事を進める ----------
-const POPS = ['shop', 'hand', 'settle', 'fin', 'menu', 'help', 'ask', 'sure', 'solo'];
+const POPS = ['shop', 'hand', 'settle', 'fin', 'menu', 'help', 'ask', 'sure', 'solo', 'tv'];
 function reset() { room = ROOM.fresh(); pos = 0; pred = []; sentQ = -1; sentN = -1; pick = null; thinkQ = ''; finShown = false; shopHidden = false; clearSteps(); camMode = 'follow'; cam.ready = false; lastPhase = ''; for (const x of POPS) $(x).classList.remove('on'); }
 function catchUp() { while (pos < link.log.length) { if (S()) { let a; while ((a = E.auto(S()))) if (!E.apply(S(), a)) break; S().out = []; } ROOM.feed(room, link.log[pos++]); } if (S()) S().out = []; clearSteps(true); syncV(); thinkQ = ''; key = ''; }
 function rebuild() { room = ROOM.fresh(); pos = 0; pred = []; catchUp(); sentQ = -1; sentN = -1; pick = null; }
@@ -392,11 +392,12 @@ function sync() {
   if ((s.phase !== 'pick' && s.phase !== 'game') || !turnMine) { $('ask').classList.remove('on'); stopRun = null; }
   if (s.phase !== 'settle') $('settle').classList.remove('on');
   if (s.phase !== 'over') $('fin').classList.remove('on');
+  if (s.phase !== 'settle' && s.phase !== 'over') tvOff();
   if (!free) { if (cur && cur.wait) { say.append('画面をタップすると、次へ進みます'); add('main', '次へ', () => { skipStep(); }); } return; }
-  if (s.phase === 'over') { if (!finShown) { finShown = true; fin(); } else if (!$('fin').classList.contains('on')) { say.append('旅はおわりました'); add('sub', '地図を見る', () => {}); add('main', '最終結果を見る', fin); } return; }
+  if (s.phase === 'over') { if (!finShown) { finShown = true; finKeep(); ceremony(fin); } else if (!$('fin').classList.contains('on') && !$('tv').classList.contains('on')) { say.append('旅はおわりました'); add('sub', '地図を見る', () => {}); add('main', '最終結果を見る', fin); } return; }
   if (me >= 0 && s.seats[me].away) { say.append('いまは コンピューターが代わりに進めています'); add('main gold', 'もどって自分で遊ぶ', () => act([0, me, 'z'], false)); return; }
   if (s.phase === 'settle') {
-    if (!finShown) { finShown = true; settleView(); }
+    if (!finShown) { finShown = true; if (newsOn(s)) news(settleView); else settleView(); }   // 最後の年のほかは、決算の前にニュースを流す（最後の年は、表彰式がその役目）
     if (me >= 0 && !s.seats[me].ok) { say.append('決算です'); add('main', '決算を見る', settleView); } else { const w = s.seats.map((x, i) => [x, i]).filter(([x]) => !x.ok && !x.cpu && !x.away).map(([, i]) => i); say.append(w.map(label).join('・') + 'さんを待っています…'); if (late) w.forEach(i => add('sub', label(i) + 'さんを おまかせに', () => act([0, i, 'a'], false))); }
     return;
   }
@@ -566,27 +567,117 @@ function chart(s) {
   DR.txt(q, '総資産のうつりかわり', 10, 9, 10, '#ffe27a', 'left'); DR.txt(q, 'いちばん上 ' + money(mx), w - 10, 9, 9, '#b9bce6', 'right'); return c;
 }
 function settleView() {
-  const s = S(), last = s.log[s.log.length - 1], B = $('settleBox'); head(B, `${last.year}年目の決算`, last.eco > 0 ? '好景気で、収益が1.2倍になりました' : last.eco < 0 ? '不景気で、収益が0.8倍になりました' : '');
+  tvOff(); const s = S(), last = s.log[s.log.length - 1], B = $('settleBox'); head(B, `${last.year}年目の決算`, last.eco > 0 ? '好景気で、収益が1.2倍になりました' : last.eco < 0 ? '不景気で、収益が0.8倍になりました' : '');
   const tb = el('table'), th = el('tr'); ['社長', '収益', '総資産'].forEach(x => th.append(el('th', '', x))); tb.append(th);
   for (const r of last.rows.slice().sort((a, b) => b.total - a.total)) { const tr = el('tr', r.s === me ? 'me' : ''); tr.append(el('td', '', label(r.s) + (r.boost ? '（満員御礼）' : '')), el('td', '', '+' + money(r.sum)), el('td', '', money(r.total))); tb.append(tr); }
   B.append(tb); const aw = el('div', 'awards'); for (const r of last.rows) for (const [name, v] of r.aw) { const a = el('p', 'c'); a.append(el('em', 'oshi', name), `${label(r.s)}さん +${money(v)}`); aw.append(a); } if (aw.children.length) B.append(el('h3', '', '今年の表彰'), aw);
   B.append(chart(s)); const top = last.rows.slice().sort((a, b) => b.total - a.total)[0]; const av = avatar(s.seats[top.s].char, 92, 100, 0.76, 'dance', 'joy'); av.style.width = '92px'; av.style.height = '100px'; B.append(av);
+  if (newsOn(s)) { const nr = el('div', 'row'); nr.style.marginTop = '4px'; nr.append(btn('sub', 'ニュースをもう一度', () => { $('settle').classList.remove('on'); news(settleView); })); B.append(nr); }
   const ok = btn('main', last.year >= s.cfg.years ? '最終結果へ' : '次の年へ', () => { $('settle').classList.remove('on'); play('n'); }); const row = el('div', 'row sticky'); row.append(btn('sub', '地図を見る', () => $('settle').classList.remove('on')), ok); if (me >= 0 && !s.seats[me].ok) B.append(row); $('settle').classList.add('on'); B.scrollTop = 0;
 }
 function fin() {
-  const s = S(), B = $('finBox'), rk = E.rank(s); head(B, '最終結果'); AOBGM.drums(2); snd.finale(); burst(5);
+  tvOff(); const s = S(), B = $('finBox'), rk = E.rank(s); head(B, '最終結果'); AOBGM.drums(2); snd.finale(); burst(5);
   const list = el('div', 'two'); rk.forEach((i, n) => { const d = el('div', 'r' + (n ? '' : ' first')), p = s.seats[i]; const sp = el('span', '', label(i)); sp.append(el('i', '', `到着${p.stat.dest}回・物件${E.count(s, i)}こ`), el('i', '', `スタンプ${p.nst}こ`)); d.append(el('div', 'n', String(n + 1)), avatar(p.char, 52, 56, 0.44, n === 0 ? 'cheer' : n === 3 ? 'cry' : 'wave', n === 0 ? 'joy' : n === 3 ? 'cry' : 'n'), sp, el('b', '', money(E.assets(s, i)))); list.append(d); }); B.append(list);
   const my = me >= 0 && !s.seats[me].cpu ? s.seats[me] : null, yrs = s.cfg.years;
   if (my && finSeed !== s.seed) { finSeed = s.seed; finBest = record(my.name, my.char, yrs, E.assets(s, me)); }
   if (my && bestOf(my.name, yrs) > 0) { const note = el('p', 'c'); note.style.cssText = 'margin:8px 0 2px'; if (finBest && finSeed === s.seed) note.append(el('em', 'oshi', '自己ベスト！')); note.append(`${yrs}年の旅の最高資産額 ${fmt(bestOf(my.name, yrs))}`); B.append(note); }
-  const rr = el('div', 'row'); rr.style.marginTop = '6px'; rr.append(btn('sub', 'ランキング', () => showRank(yrs))); B.append(rr);
+  const rr = el('div', 'row'); rr.style.marginTop = '6px'; rr.append(btn('sub', 'ランキング', () => showRank(yrs)), btn('sub', '表彰式をもう一度', () => { $('fin').classList.remove('on'); ceremony(fin); })); B.append(rr);
   const a = s.seats[rk[0]].char, z = s.seats[rk[3]].char, q = el('p', 'c', `${CAST[a].name}「${WORDS.win[a]}」`); q.style.cssText = 'color:#ffe27a;margin-top:6px'; const q2 = el('p', 'c', `${CAST[z].name}「${WORDS.last[z]}」`); q2.style.color = '#b9c4ff'; B.append(q, q2, chart(s));
   const aw = el('div', 'awards'), best = (name, f, unit, min = 1) => { const v = [0, 1, 2, 3].map(f), mx = Math.max(...v); if (mx < min) return; const p = el('p', 'c'); p.append(el('em', 'oshi', name), [0, 1, 2, 3].filter(i => v[i] === mx).map(label).join('・') + `さん（${mx}${unit}）`); aw.append(p); };
   best('到着王', i => s.seats[i].stat.dest, '回'); best('スタンプ王', i => s.seats[i].nst, 'こ', 2); best('独占王', i => M.stations.reduce((n, st) => n + (E.mono(s, st.id) === i ? 1 : 0), 0), '駅'); best('増築の名人', i => s.seats[i].stat.up, '回'); best('カード名人', i => s.seats[i].stat.used, '枚'); best('ミニゲーム名人', i => s.seats[i].stat.game, '勝'); best('大王のお気に入り', i => s.seats[i].stat.prank, '回');
+  const tw = el('div', 'awards'); for (const t of tradeAll(s)) if (t.rows.length) { const p = el('p', 'c'); p.append(el('em', 'oshi', t.name), `${topNames(t)}さん　${money(t.rows[0].inc)}`); tw.append(p); } if (tw.children.length) B.append(el('h3', '', '業界ナンバーワン（年の収益）'), tw);
   if (aw.children.length) B.append(el('h3', '', '旅の表彰'), aw);
   const r = el('div', 'row sticky'); r.append(btn('sub', 'おわる', () => leave()), btn('sub', '地図を見る', () => { $('fin').classList.remove('on'); camMode = 'all'; key = ''; }), btn('main', 'もう一回', () => { $('fin').classList.remove('on'); if (link.local) solo(); else act(['N', room.game], false); })); B.append(r); $('fin').classList.add('on'); B.scrollTop = 0;
   if (link.local && slot) store(soloKey(slot), null);   // 終わった旅は、保存場所を空ける
 }
+
+// ---------- あおりんごニュース（年ごとのお知らせ）と、業界ナンバーワンの表彰式 ----------
+// どちらも画面だけの物（旅の計算は変えない）。アナウンサーは、この旅に出ていないキャラ。旅の合言葉から決めるので、どの端末でも同じ人になる
+const anchorOf = s => { const used = s.seats.map(p => p.char), free = [0, 1, 2, 3, 4, 5, 6].filter(c => !used.includes(c)); return free[[...String(s.seed)].reduce((a, c) => a + c.charCodeAt(0), 0) % free.length]; };
+// 業界ごとの成績（年の収益が多い順）。n＝物件の数、inc＝年の収益、val＝物件の値打ち、top＝いちばんかせぐ物件
+function trade(s, cat) {
+  const rows = [0, 1, 2, 3].map(i => ({ i, n: 0, inc: 0, val: 0, top: null, topY: 0 }));
+  for (const p of M.props) { const o = s.owner[p.id]; if (o < 0 || p.cat !== cat) continue; const r = rows[o], y = E.yieldOf(s, o, p); r.n++; r.inc += y; r.val += E.value(s, p.id); if (!r.top || y > r.topY) { r.top = p; r.topY = y; } }
+  return rows.filter(r => r.n).sort((a, b) => b.inc - a.inc || a.i - b.i);
+}
+const tradeAll = s => Object.keys(M.CAT).map(cat => ({ cat, name: M.CAT[cat], all: M.props.filter(p => p.cat === cat).length, rows: trade(s, cat) }));
+const tops = t => t.rows.filter(r => r.inc === t.rows[0].inc), topNames = t => tops(t).map(r => label(r.i)).join('・'), isTop = (t, i) => t.rows.length > 0 && tops(t).some(r => r.i === i);   // 同じ金額なら、そろって1位
+const crownsOf = T => [0, 1, 2, 3].map(i => T.filter(t => isTop(t, i)).length);
+const boss = i => label(i) + '社長', bosses = l => l.map(boss).join('と '), newsOn = s => me >= 0 && s.log.length > 0 && s.log[s.log.length - 1].year < s.cfg.years;
+let tvDone = null;
+function tvOff() { $('tv').classList.remove('on'); tvDone = null; }
+// 番組の窓。pages＝[{ tag, head, say, body(入れ物), mv, eye, snd }]。1枚ずつ、タップで進む
+function tv(sub, pages, lastText, ticker, done) {
+  const s = S(), B = $('tvBox'), who = anchorOf(s); let at = 0; tvDone = done;
+  const end = () => { const f = tvDone; tvOff(); key = ''; if (f) f(); };
+  const draw = () => {
+    const pg = pages[at], fin = at === pages.length - 1, bar = el('div', 'tvbar'); bar.append(el('b', '', 'あおりんごニュース'), el('span', '', sub), el('i', '', `${at + 1}/${pages.length}`));
+    const desk = el('div', 'anchor'), sp = el('div', 'talk'); sp.append(el('small', '', `アナウンサー ${CAST[who].name}`), el('p', '', pg.say)); desk.append(avatar(who, 74, 80, 0.6, pg.mv || 'idle', pg.eye || 'n'), sp);
+    const hl = el('div', 'tvhead'); hl.append(el('em', '', pg.tag), el('span', '', pg.head));
+    const body = el('div', 'tvbody'); pg.body(body);
+    const tk = el('div', 'ticker'); tk.append(el('span', '', ticker));
+    const row = el('div', 'row sticky'), nx = btn('main', fin ? lastText : '次へ', () => { if (fin) end(); else { at++; draw(); if (pages[at].snd) pages[at].snd(); } }); nx.disabled = true; setTimeout(() => { nx.disabled = false; }, 450);   // 続けて押して、読まずに進んでしまわないように
+    if (!fin) row.append(btn('sub', 'とばす', end)); row.append(nx);
+    B.replaceChildren(bar, desk, hl, body, tk, row); B.scrollTop = 0;
+  };
+  draw(); if (pages[0].snd) pages[0].snd(); $('tv').classList.add('on');
+}
+const tvTable = (b, heads, rows) => { const tb = el('table'), th = el('tr'); heads.forEach(x => th.append(el('th', '', x))); tb.append(th); for (const r of rows) { const tr = el('tr', r.me ? 'me' : ''); r.cells.forEach(c => { const td = el('td', Array.isArray(c) ? c[1] : '', Array.isArray(c) ? c[0] : c); tr.append(td); }); tb.append(tr); } b.append(tb); };
+const tradeTable = (b, T, heads, none) => tvTable(b, heads, T.map(t => ({ me: isTop(t, me), cells: [[t.name, 'l'], [t.rows.length ? topNames(t) : none, 'l' + (t.rows.length ? '' : ' dim')], t.rows.length ? money(t.rows[0].inc) : ''] })));
+// 年ごとのニュース：決算が出た時に、いまのようすを伝える（総資産は決算で明かされるので、ここで話してよい）
+function news(done) {
+  const s = S(), last = s.log[s.log.length - 1], prev = s.log[s.log.length - 2], y = last.year, left = s.cfg.years - y, who = anchorOf(s), A = WORDS.anchor;
+  const order = l => l.rows.slice().sort((a, b) => b.total - a.total), rows = order(last), was = i => prev ? prev.rows.find(r => r.s === i).total : s.hist[0][i];
+  const top = rows[0], sec = rows[1], bot = rows[3], gap = top.total - sec.total, pTop = prev ? order(prev)[0].s : -1;
+  const grow = rows.map(r => ({ i: r.s, d: r.total - was(r.s) })).sort((a, b) => b.d - a.d), T = tradeAll(s), on = T.filter(t => t.rows.length), off = T.filter(t => !t.rows.length);
+  const crowns = crownsOf(on), cmax = Math.max(...crowns), race = on.filter(t => t.rows.length > 1).map(t => ({ t, d: t.rows[0].inc - t.rows[1].inc })).sort((a, b) => a.d - b.d)[0];
+  const aws = last.rows.flatMap(r => r.aw.map(([name, v]) => ({ name, v, i: r.s })));
+  const pages = [];
+  pages.push({ tag: '速報', head: pTop >= 0 && pTop !== top.s ? `首位交代！ ${boss(top.s)}が トップに` : pTop === top.s ? `${boss(top.s)}、首位を守る` : `${boss(top.s)}が 首位に`, mv: 'wave', eye: 'joy', snd: snd.news,
+    say: `${A.hi[who]}。\n${y}年目の決算が出ました。首位は ${boss(top.s)}、総資産は ${fmt(top.total)}です。` + (gap <= top.total * 0.1 ? `\n2位の ${boss(sec.s)}との差は、わずか ${fmt(gap)}です。` : `\n2位の ${boss(sec.s)}に ${fmt(gap)}の差をつけています。`),
+    body: b => tvTable(b, ['順位', '社長', '総資産'], rows.map((r, n) => ({ me: r.s === me, cells: [[`${n + 1}位`, 'l'], [label(r.s), 'l'], money(r.total)] }))) });
+  pages.push({ tag: '経済', head: grow[0].d > 0 ? `いちばん伸びたのは ${boss(grow[0].i)}` : '今年は きびしい1年に', mv: 'idle',
+    say: (grow[0].d > 0 ? `この1年で 総資産を ${fmt(grow[0].d)} ふやしました。` : 'この1年、総資産をふやせた社長は いませんでした。') + (grow[3].d < 0 ? `\nいっぽう ${boss(grow[3].i)}は、${fmt(-grow[3].d)}の マイナスです。` : '') + (aws.length ? `\n今年の表彰は ${aws.length}つ。くわしくは、このあとの決算で。` : ''),
+    body: b => tvTable(b, ['社長', 'この1年の動き'], grow.map(x => ({ me: x.i === me, cells: [[label(x.i), 'l'], [`${money(Math.abs(x.d))} ${x.d >= 0 ? 'アップ' : 'ダウン'}`, x.d >= 0 ? 'up' : 'down']] }))) });
+  pages.push({ tag: '業界', head: on.length ? '業界地図　いまのトップは？' : '物件は まだ だれの物でもありません', mv: 'idle',
+    say: (race ? (race.d > 0 ? `「${race.t.name}」業界は、${boss(race.t.rows[0].i)}と ${boss(race.t.rows[1].i)}が ${fmt(race.d)}差で 競り合っています。` : `「${race.t.name}」業界は、${boss(race.t.rows[0].i)}と ${boss(race.t.rows[1].i)}が 同じ金額で ならんでいます。`) : on.length ? 'いまのところ、どの業界も 競り合いは ありません。' : '物件を買うと、毎年の決算で収益が入ります。')
+      + (off.length ? `\n${off.map(t => `「${t.name}」`).join('')}は、まだ だれも 手をつけていません。ねらい目です。` : cmax > 1 ? `\n${bosses([0, 1, 2, 3].filter(i => crowns[i] === cmax))}は、${cmax}つの業界で トップです。` : ''),   // 話は2つまで（長くなりすぎないように）
+    body: b => tradeTable(b, T, ['業界', 'トップ', '年の収益'], 'まだ いません') });
+  const monos = [0, 1, 2, 3].map(i => M.stations.reduce((n, st) => n + (E.mono(s, st.id) === i ? 1 : 0), 0)), mmax = Math.max(...monos), smax = Math.max(...s.seats.map(p => p.nst));
+  pages.push({ tag: '見通し', head: left === 1 ? 'いよいよ 最後の年へ' : `旅は のこり ${left}年`, mv: 'wave', eye: 'joy',
+    say: `首位の ${boss(top.s)}と、4位の ${boss(bot.s)}の差は ${fmt(top.total - bot.total)}です。` + (left === 1 ? '\n来年は 最後の年。1月から3月は、目的地の賞金が 2倍になります。逆転のチャンスです。' : '\n旅は まだ続きます。逆転は、じゅうぶん ねらえます。') + `\n${A.bye[who]}。`,
+    body: b => { const ul = el('div', 'points'), li = (k, v) => { const p = el('p'); p.append(el('em', 'oshi', k), v); ul.append(p); };
+      li('首位との差', rows.slice(1).map(r => `${label(r.s)}さん ${money(top.total - r.total)}`).join('／'));
+      if (mmax > 0) li('独占した駅', [0, 1, 2, 3].filter(i => monos[i] === mmax).map(label).join('・') + `さんが ${mmax}駅`);
+      li('駅スタンプ', s.seats.map((p, i) => [p, i]).filter(([p]) => p.nst === smax).map(([, i]) => label(i)).join('・') + `さんが ${smax}こ`);
+      if (s.tanuki >= 0) li('影の大王', `いまは ${label(s.tanuki)}さんの ところに います`); b.append(ul); } });
+  tv(`${y}年目 決算特集`, pages, '決算を見る', `あおりんごニュース　${y}年目の決算　首位は ${boss(top.s)}（${fmt(top.total)}）　いちばん伸びたのは ${boss(grow[0].i)}　旅は のこり ${left}年　`, done);
+}
+// 表彰式：旅の終わりに、業界ごとのナンバーワン（年の収益がいちばん多い社長）を1つずつ発表する
+function ceremony(done) {
+  const s = S(), who = anchorOf(s), A = WORDS.anchor, T = tradeAll(s), on = T.filter(t => t.rows.length), off = T.filter(t => !t.rows.length), crowns = crownsOf(on), cmax = Math.max(...crowns);
+  const place = p => M.stations[p.st].name;
+  const pages = [{ tag: '特別番組', head: '業界ナンバーワン 表彰式', mv: 'wave', eye: 'joy', snd: snd.news,
+    say: `${A.open[who]}。\n${s.cfg.years}年の旅の しめくくりに、年の収益が いちばん多い社長を、業界ごとに表彰します。`,
+    body: b => { const d = el('p', 'tags'); for (const t of T) d.append(el('em', '', `${t.name}（${t.all}こ）`)); b.append(el('p', 'c', '表彰する業界と、物件の数'), d); } }];
+  on.forEach((t, k) => { const W = tops(t), w = W[0], r2 = t.rows[W.length], d = r2 ? w.inc - r2.inc : 0;
+    const note = W.length > 1 ? '年の収益が、まったく同じ金額でした。そろっての受賞です。' : !r2 ? 'この業界に物件を持つのは、ただひとり。ライバルなしの 独走でした。' : d <= w.inc * 0.15 ? `2位の ${boss(r2.i)}とは、わずか ${fmt(d)}差。大接戦でした。` : w.inc >= r2.inc * 2 ? `2位の ${boss(r2.i)}に、2倍をこえる差をつけました。` : `2位は ${boss(r2.i)}。差は ${fmt(d)}でした。`;
+    pages.push({ tag: `${k + 1}／${on.length}`, head: `${t.name} ナンバーワン`, mv: 'cheer', eye: 'joy', snd: () => { snd.cheer(); burst(1); },
+      say: `「${t.name}」業界の ナンバーワンは、${bosses(W.map(r => r.i))}です！ おめでとうございます。\n${note}`,
+      body: b => { const win = el('div', 'winner' + (W.length > 1 ? ' many' : '')), tx = el('div'); tx.append(el('small', '', `「${t.name}」業界 ナンバーワン`), el('b', '', W.map(r => boss(r.i)).join('・'))); for (const r of W) win.append(avatar(s.seats[r.i].char, 78, 84, 0.64, 'cheer', 'joy')); win.append(tx); b.append(win);
+        const f = el('div', 'facts'), li = (k2, v) => { f.append(el('span', '', k2), el('b', '', v)); };
+        li('年の収益', fmt(w.inc));
+        if (W.length === 1) { li('物件の数', `${w.n}こ（業界ぜんぶで ${t.all}こ）`); li('いちばんの物件', `${w.top.name}${stars(s.lv[w.top.id])}`); li('その場所と収益', `${place(w.top)}・年 ${fmt(w.topY)}`); }
+        else for (const r of W) li(`${label(r.i)}さん`, `${r.n}こ・いちばんは ${r.top.name}（${place(r.top)}）`);
+        li(W.length > 1 ? '次の順位' : '2位', r2 ? `${label(r2.i)}さん（${fmt(r2.inc)}）` : 'なし'); b.append(f); } }); });
+  const champs = [0, 1, 2, 3].filter(i => crowns[i] === cmax);
+  pages.push({ tag: 'まとめ', head: on.length ? `${champs.map(boss).join('・')}が ${cmax}つの業界で 1位` : '今回は 該当者なし', mv: 'dance', eye: 'joy', snd: snd.win,
+    say: (on.length ? `業界ナンバーワンが いちばん多かったのは、${bosses(champs)}でした。` : 'どの業界にも、物件を持つ社長が いませんでした。') + (on.length && off.length ? `\n${off.map(t => `「${t.name}」`).join('')}は、該当者なしです。` : '') + `\n${A.close[who]}。`,
+    body: b => tradeTable(b, T, ['業界', 'ナンバーワン', '年の収益'], '該当者なし') });
+  tv('特別番組', pages, '最終結果へ', `あおりんごニュース 特別番組　業界ナンバーワン 表彰式　${s.cfg.years}年の旅が おわりました　このあと 最終結果の発表です　`, done);
+}
+// 旅の終わりに1回だけする事（順位表に記録する・ひとり旅の保存場所を空ける）。表彰式の途中で閉じられても、もれないように先に済ませる
+function finKeep() { const s = S(), my = me >= 0 && !s.seats[me].cpu ? s.seats[me] : null; if (my && finSeed !== s.seed) { finSeed = s.seed; finBest = record(my.name, my.char, s.cfg.years, E.assets(s, me)); } if (link.local && slot) store(soloKey(slot), null); }
 
 // ---------- 家族の順位表（旅の終わりの総資産。名前ごと・旅の年数ごとの最高） ----------
 // 記録は先に端末の中に控えてから送る。送れなければ、送れるまで自動で送り直す。順位表の画面は、あおりんご共通の ranking.js
@@ -804,5 +895,5 @@ fetch('ver.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text(
   const sm = (back || '').match(/^solo(\d)$/);
   if (sm) { const q = soloLive(+sm[1]); if (q) solo(q.log, +sm[1]); } else if (back && P.name && API) enter($('jGo'), back);
 }
-if (DEV) window.__game = { look: (x, y, z) => { manual = { x, y, z: z || baseZ() }; camMode = 'manual'; key = ''; }, kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get slot() { return slot; }, soloWin, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); }, voyage: (to, from) => voyageStep(me, to || 'dream', true, from), drain: () => { let n = 0; while (cur || steps.length) { let c = cur; if (!c) { c = steps.shift(); c.t0 = now(); c.d = 0; if (c.start) c.start(); } cur = null; if (c.update) c.update(1); if (c.end) c.end(); n++; } syncV(); key = ''; return n; }, views: { shopView, handView, owned, stationView, stampView, settleView, fin, askView, menu, help } };
+if (DEV) window.__game = { news, ceremony, fin, settleView, anchorOf, tradeAll, look: (x, y, z) => { manual = { x, y, z: z || baseZ() }; camMode = 'manual'; key = ''; }, kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get slot() { return slot; }, soloWin, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); }, voyage: (to, from) => voyageStep(me, to || 'dream', true, from), drain: () => { let n = 0; while (cur || steps.length) { let c = cur; if (!c) { c = steps.shift(); c.t0 = now(); c.d = 0; if (c.start) c.start(); } cur = null; if (c.update) c.update(1); if (c.end) c.end(); n++; } syncV(); key = ''; return n; }, views: { shopView, handView, owned, stationView, stampView, settleView, fin, askView, menu, help } };
 })();
