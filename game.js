@@ -2,7 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 13, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const VER = 14, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const sameRule = v => v === VER || (VER === 14 && v === 13);   // 版14は待ち時間を変えただけで、旅の決まりは版13と同じ。版13の「つづき」と部屋も開ける（次に版を上げると自動で外れる）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -336,7 +337,7 @@ function sync() {
   if (free && s.phase === 'move' && s.turn === V.actor) {
     V.opts = s.opts.map(o => o.to); V.optKind = s.fly; if (turnMine && (pick == null || !V.opts.includes(pick))) pick = hint(); const o = s.opts.find(o => o.to === (turnMine ? pick : null)); V.pick = turnMine ? pick : null; V.path = o && (!s.fly || s.fly === 'shin') ? o.path : null;
   } else { V.opts = null; V.optKind = null; V.pick = null; if (free) V.path = null; }
-  const late = now() - waitAt > 45000;
+  const late = now() - waitAt > 60000;
   const k = [s.q, s.phase, s.turn, free, pick, sentQ, late, me, me >= 0 && s.seats[me].away, shopHidden, V.money.join(), V.actor, V.mi, V.year, V.dest, camMode, s.eco, s.fest && s.fest.node, s.seats.map(x => x.away + '' + x.ok + x.cpu).join()].join('|'); if (k === key) return; key = k;
   playersUI();
   const cd = $('cDate'); cd.replaceChildren(el('b', '', String(V.year)), '年目 ', el('b', '', String(MONTHS[V.mi])), '月'); if (V.year === s.cfg.years && V.mi >= 9) cd.append(el('i', 'hot', '2倍')); else if (s.eco) cd.append(el('i', s.eco > 0 ? 'up' : 'down', s.eco > 0 ? '好景気' : '不景気'));
@@ -572,7 +573,7 @@ const store2 = r => { if (!P.test) store('aosu_room', { r, at: Date.now() }); };
 const digitsOf = v => String(v).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\D/g, '');
 function enter(b, v) {
   const r = digitsOf(v); if (!/^[1-9]\d{3}$/.test(r)) { $('jmsg').textContent = '4けたの番号を入れてください'; return; } full();
-  wait(b, async () => { reset(); await link.join(r); if ((link.log.find(e => e[0] === 'V') || [])[1] !== VER) { link.stop(); link.r = ''; reset(); throw new Error('ver'); } rebuild(); store2(r); if (S() && mySeat() >= 0) { begin(); if (S().seats[me].away) act([0, me, 'z'], false); } else { go('lobby'); if (!S() && !room.people.some(p => p.id === P.id) && room.people.length < 4) joinMe(); } });
+  wait(b, async () => { reset(); await link.join(r); if (!sameRule((link.log.find(e => e[0] === 'V') || [])[1])) { link.stop(); link.r = ''; reset(); throw new Error('ver'); } rebuild(); store2(r); if (S() && mySeat() >= 0) { begin(); if (S().seats[me].away) act([0, me, 'z'], false); } else { go('lobby'); if (!S() && !room.people.some(p => p.id === P.id) && room.people.length < 4) joinMe(); } });
 }
 function sayBye(ev) { fetch(API, { method: 'POST', keepalive: true, body: JSON.stringify({ op: 'add', r: link.r, n: 0, ev }) }).catch(() => {}); }
 function leave() {
@@ -594,7 +595,7 @@ function title() {
   const sk = E.SKILL[P.char]; $('skill').replaceChildren(el('em', '', `特技「${sk[0]}」`), sk[1]);
   const A = $('again'); A.replaceChildren(); const o = P.test ? null : load('aosu_room', null), q = load(SOLO, null);
   if (o && API && Date.now() - o.at < 86400000) A.append(btn('sub on', `つづき（部屋 ${o.r}）`, b => { if (ready()) enter(b, o.r); }));
-  if (q && q.v === VER && Date.now() - q.at < 86400000 * 14) A.append(btn('sub on', 'ひとり旅のつづき', () => { if (ready()) { full(); solo(q.log); } }));
+  if (q && sameRule(q.v) && Date.now() - q.at < 86400000 * 14) A.append(btn('sub on', 'ひとり旅のつづき', () => { if (ready()) { full(); solo(q.log); } }));
 }
 
 // ---------- 出発の前（待ち合わせ） ----------
