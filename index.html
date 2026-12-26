@@ -9,12 +9,12 @@
 <meta name="apple-mobile-web-app-title" content="てつたびナイト">
 <meta name="theme-color" content="#0b1026">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#0b1026"><link rel="apple-touch-icon" href="icon.png?v=18"><link rel="icon" href="icon.png?v=18"><link rel="manifest" href="app.webmanifest?v=18">
-<link rel="icon" href="icon.png?v=18">
+<meta name="theme-color" content="#0b1026"><link rel="apple-touch-icon" href="icon.png?v=19"><link rel="icon" href="icon.png?v=19"><link rel="manifest" href="app.webmanifest?v=19">
+<link rel="icon" href="icon.png?v=19">
 <title>あおりんご てつたびナイト</title>
-<link rel="preload" href="moji.woff?v=18" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="moji.woff?v=19" as="font" type="font/woff" crossorigin>
 <style>
-@font-face{font-family:"Kaisei Decol";src:url("moji.woff?v=18") format("woff");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Kaisei Decol";src:url("moji.woff?v=19") format("woff");font-weight:100 900;font-display:swap}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#0b1026;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;font-family:"Kaisei Decol","Hiragino Mincho ProN","Noto Serif JP",serif;font-weight:800;color:#fff;font-size:16px}
 #cv,#fx{position:fixed;inset:0;width:100%;height:100%;display:block}
@@ -95,6 +95,7 @@ input.need{outline:3px solid #ff6b8b}
 .chests{display:flex;gap:8px;justify-content:center;margin:8px 0 4px}.chestb{background:rgba(10,14,46,.55);border:2px solid rgba(255,255,255,.3);border-radius:16px;padding:4px 4px 6px;font-size:13px;display:flex;flex-direction:column;align-items:center;flex:1;max-width:120px}.chestb:active{background:rgba(255,226,122,.3);border-color:#ffe27a}
 .numcard{width:96px;height:128px;margin:8px auto 4px;border-radius:14px;background:linear-gradient(#fffdf5,#f1e7c8);color:#24307a;font-size:64px;line-height:128px;border:4px solid #ffe27a;box-shadow:0 8px 20px rgba(0,0,0,.4);animation:rise .3s cubic-bezier(.2,1.4,.4,1)}
 .club{display:flex;gap:8px;align-items:center;background:linear-gradient(135deg,rgba(255,255,255,.17),rgba(255,255,255,.05));border:1.5px solid var(--c,#8fa0d0);border-radius:16px;padding:8px 12px 9px 4px;margin:2px 0 10px;text-align:left}.club canvas{flex:none}.club b{display:block;font-size:15px;color:var(--c,#fff)}.club p{margin:2px 0 6px;font-size:12.5px;line-height:1.45;text-align:left;white-space:pre-line}.club small{display:block;margin-top:6px;font-size:11.5px;line-height:1.45;color:#d7daf5}.sails{display:flex;flex-wrap:wrap;gap:4px}.sails i{width:13px;height:13px;border-radius:50%;border:1.5px dashed rgba(255,255,255,.35);box-sizing:border-box}.sails i.rank{border-style:solid;border-color:rgba(255,226,122,.85)}.sails i.on{background:var(--c,#8fd3ff);border:1.5px solid #fff}
+.slot{padding:6px 8px 6px 4px;min-height:66px}.slot span{color:#ffe27a;font-size:16px}.slot i{color:#e4e5fb}.slot i+i{color:#b9bce6;font-size:12px}.slot .btns{display:flex;flex-direction:column;gap:5px;flex:none}.slot .btns .sub{padding:6px 12px;font-size:14px}.slot .btns .sub:not(.on):not(:only-child){padding:3px 12px;font-size:12.5px;border-color:rgba(255,255,255,.28);color:#c9cdf2}.sub.del{border-color:#ff9db0;color:#ffd3dc}
 .stamps{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-start}.stamps span{font-size:11.5px;line-height:1.5;border:1.5px dashed rgba(255,255,255,.3);color:rgba(255,255,255,.45);border-radius:999px;padding:0 8px}.stamps span.on{border:1.5px solid #ff8fa8;background:rgba(255,95,141,.28);color:#fff}
 .chart{width:100%;max-width:340px;height:auto;margin:8px auto 2px!important}.awards p{margin:3px 0}.awards .oshi{margin:0 6px 0 0}
 .menu{display:grid;grid-template-columns:1fr 1fr;gap:9px}.menu .sub{padding:12px 6px;white-space:normal;line-height:1.25}
@@ -131,7 +132,7 @@ html.bigview,html.bigview body,html.bigview *{touch-action:manipulation!importan
 @media (max-width:380px){.main{font-size:18px;padding:11px 18px}.sub{font-size:14px;padding:8px 13px}#act .main{font-size:18px;padding:12px 18px}#act .sub{font-size:15px;padding:11px 12px}.chip{font-size:12.5px;padding:0 8px}}
 @media (orientation:landscape) and (max-height:520px){h1{font-size:30px}.chars{grid-template-columns:repeat(7,1fr)}.ch{font-size:10px}.ch .long{font-size:8.6px}.panel{width:min(100%,640px)}#title{gap:7px}#title .lead br{display:none}
   #lobby{gap:6px}#lobby h1{display:flex;align-items:center;gap:14px;font-size:28px}#lobby .big{font-size:34px}#lobby .panel{padding:5px 10px;width:min(100%,680px)}#lSeats{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}#lobby .seat{min-height:40px;margin:0}#lobby .seat canvas{width:34px;height:37px}#lobby .seat i{font-size:11px}#lOpt{display:flex;gap:18px;justify-content:center}#lOpt .opt{margin:0}#lobby .foot .main{padding:7px 26px;font-size:17px}#lShare{font-size:15px;padding:6px 18px}
-  .box{width:min(100%,640px);padding:9px 12px}.sticky{bottom:-9px;margin-bottom:-9px}#banner{top:50%;width:min(70vw,460px)}#banner canvas{zoom:.62}#banner h2{font-size:19px}
+  .box{width:min(100%,640px);padding:9px 12px}.slot{min-height:0;padding:2px 8px 2px 4px;margin-top:5px}.slot canvas{width:38px;height:41px}.slot .btns{flex-direction:row;align-items:center;gap:8px}#soloBox .main{font-size:17px;padding:8px 26px}.sticky{bottom:-9px;margin-bottom:-9px}#banner{top:50%;width:min(70vw,460px)}#banner canvas{zoom:.62}#banner h2{font-size:19px}
   .two{display:grid;grid-template-columns:1fr 1fr;column-gap:8px}.r{margin-top:4px}.r canvas{width:40px;height:43px}#toast{top:calc(8px + env(safe-area-inset-top));left:34%}.numcard{width:70px;height:92px;font-size:46px;line-height:92px}
   #act{gap:7px}#act .main{font-size:17px;padding:10px 16px}#act .sub{font-size:14px;padding:9px 11px}#say{font-size:13px;padding:4px 10px}}
 @media (prefers-reduced-motion:reduce){#banner.on,.pop.on,.pop.on .box,#title h1,#newver,.chip i.hot,.numcard{animation:none}}
@@ -195,20 +196,21 @@ html.bigview,html.bigview body,html.bigview *{touch-action:manipulation!importan
 <div class="pop" id="help"><div class="box" id="helpBox"></div></div>
 <div class="pop" id="ask"><div class="box" id="askBox"></div></div>
 <div class="pop" id="sure"><div class="box" id="sureBox"></div></div>
+<div class="pop" id="solo"><div class="box" id="soloBox"></div></div>
 <div id="banner" role="status"></div>
 <canvas id="fx"></canvas>
 <div id="toast" role="status"></div><div id="net">つながりを待っています…</div>
 <div id="bigbar" role="alert"><span>画面が大きくなっています</span><button type="button" id="bigFix">もとにもどす</button></div>
-<script src="talk.js?v=18"></script>
-<script src="bgm.js?v=18"></script>
-<script src="hai.js?v=18"></script>
-<script src="hanabi.js?v=18"></script>
-<script src="map.js?v=18"></script>
-<script src="draw.js?v=18"></script>
-<script src="engine.js?v=18"></script>
-<script src="room.js?v=18"></script>
-<script src="words.js?v=18"></script>
-<script src="ranking.js?v=18"></script>
-<script src="voyage.js?v=18"></script><script src="game.js?v=18"></script>
+<script src="talk.js?v=19"></script>
+<script src="bgm.js?v=19"></script>
+<script src="hai.js?v=19"></script>
+<script src="hanabi.js?v=19"></script>
+<script src="map.js?v=19"></script>
+<script src="draw.js?v=19"></script>
+<script src="engine.js?v=19"></script>
+<script src="room.js?v=19"></script>
+<script src="words.js?v=19"></script>
+<script src="ranking.js?v=19"></script>
+<script src="voyage.js?v=19"></script><script src="game.js?v=19"></script>
 </body>
 </html>
