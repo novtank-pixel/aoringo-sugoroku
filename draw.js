@@ -84,6 +84,8 @@ function balloon(g, x, y, z, t = 0) {
 const ART = {
   fairy: (g, t) => fairy(g, 0, 2, 1.25, t), ship: (g, t) => ship(g, 0, 14, 1.05, t), train: (g, t) => train(g, 0, 4, 1.05, t), plane: (g, t) => plane(g, 0, 0, 1.05, t), balloon: (g, t) => balloon(g, 0, 30, 1.3, t),
   king: (g, t) => tanuki(g, 0, 46, 0.86, t),
+  isle(g, t) { g.fillStyle = 'rgba(143,230,255,.55)'; oval(g, 0, 27, 52, 12); g.fillStyle = '#fff1c4'; oval(g, 0, 21, 40, 11); g.fillStyle = '#58b868'; oval(g, -6, 15, 23, 8); palm(g, -14, 15, 42, t); palm(g, 15, 17, 31, t); g.fillStyle = '#ffe27a'; circ(g, 32, -24, 9); g.fillStyle = '#fff'; for (let i = 0; i < 3; i++) star(g, -38 + i * 15, -28 + Math.sin(t * 3 + i) * 3, 3.2, t + i); },
+  club0: (g, t) => clubCard(g, t, 0), club1: (g, t) => clubCard(g, t, 1), club2: (g, t) => clubCard(g, t, 2), club3: (g, t) => clubCard(g, t, 3), club4: (g, t) => clubCard(g, t, 4),
   coin(g, t) { for (let i = 0; i < 5; i++) { const y = 26 - i * 9, w = Math.sin(t * 5 + i) * 0.8; g.fillStyle = '#c79a24'; oval(g, w, y + 4, 25, 8); g.fillStyle = '#ffe27a'; oval(g, w, y, 25, 8); g.fillStyle = '#fff6c8'; oval(g, w - 8, y - 2, 8, 2.4); } g.fillStyle = '#fff'; for (let i = 0; i < 3; i++) star(g, -34 + i * 34, -28 + Math.sin(t * 4 + i * 2) * 6, 6 - i, t + i); },
   note(g, t) { g.save(); g.rotate(Math.sin(t * 4) * 0.1); g.fillStyle = '#63c24a'; oval(g, -17, 22, 12, 9, -0.3); oval(g, 19, 14, 12, 9, -0.3); g.fillRect(-8, -28, 5, 50); g.fillRect(28, -36, 5, 50); poly(g, -8, -28, 33, -36, 33, -22, -8, -14); g.fillStyle = '#b8f27a'; oval(g, -20, 19, 4, 2.6, -0.3); oval(g, 16, 11, 4, 2.6, -0.3); g.restore(); g.fillStyle = '#ffe27a'; star(g, -36, -22 + Math.sin(t * 5) * 4, 6, t); star(g, 40, 30 + Math.cos(t * 5) * 4, 5, -t); },
   wand(g, t) { g.save(); g.rotate(-0.5 + Math.sin(t * 3) * 0.12); g.fillStyle = '#7a55b8'; rr(g, -3.5, -6, 7, 50, 3); g.fill(); g.fillStyle = '#ffe27a'; star(g, 0, -20, 22, Math.sin(t * 2) * 0.2); g.fillStyle = '#fffbe0'; star(g, 0, -20, 10, 0); g.restore(); g.fillStyle = '#ffb8ec'; for (let i = 0; i < 6; i++) { const a = t * 2 + i * TAU / 6, r = 34 + Math.sin(t * 5 + i) * 6; star(g, Math.cos(a) * r - 8, Math.sin(a) * r * 0.7 - 8, 3.5 + (i % 3), a); } },
@@ -208,6 +210,28 @@ const DREAMBG = {
     for (let i = 0; i < 6; i++) { const a = t * 1.2 - i * 0.28; g.fillStyle = `rgba(255,246,168,${0.95 - i * 0.14})`; star(g, 22 + Math.cos(a) * 34, -62 + Math.sin(a * 1.3) * 16, 3.8 - i * 0.35, a); }
   },
 };
+// ひみつの島：白い砂浜と、やしの木の小さな島（クルーズ船だけが立ちよる。夢の国の西の海）
+function isleLand(g, x, y, t) {
+  g.save(); g.translate(x, y); const w = Math.sin(t * 1.4);
+  g.fillStyle = 'rgba(120,235,225,.3)'; oval(g, 0, 8, 96 + w * 2, 58 + w); g.fillStyle = 'rgba(170,246,236,.45)'; oval(g, 0, 8, 80, 47);      // 浅い海
+  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1.6; g.beginPath(); g.ellipse(0, 8, 71 + w * 2.5, 41 + w * 1.5, 0, 0, TAU); g.stroke();   // 波うちぎわ
+  g.fillStyle = '#fff1c4'; oval(g, 0, 7, 66, 37); g.fillStyle = '#ffe6a0'; oval(g, 3, 10, 55, 28);                                          // 砂浜
+  g.fillStyle = '#58b868'; oval(g, -16, -4, 34, 17); g.fillStyle = '#3f9f58'; oval(g, -24, -8, 21, 10);                                     // 緑の丘
+  g.strokeStyle = '#a9743a'; g.lineWidth = 6; g.lineCap = 'butt'; line(g, 10, -26, 15, -52); g.strokeStyle = '#7d5226'; g.lineWidth = 1.4; for (let i = 0; i < 4; i++) line(g, 7.5 + i * 1.2, -29 - i * 7, 13.5 + i * 1.2, -30 - i * 7);   // 北の桟橋
+  palm(g, -46, 8, 34, t); palm(g, 38, -6, 40, t); palm(g, 52, 12, 27, t);
+  for (const [px, py, c] of [[-30, 26, '#ff7a8a'], [-12, 32, '#7ad0ff'], [22, 30, '#ffd65a']]) { g.strokeStyle = '#fff'; g.lineWidth = 1.3; line(g, px, py - 8, px, py + 2); g.fillStyle = c; g.beginPath(); g.arc(px, py - 8, 8, Math.PI, 0); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(px, py - 8); g.arc(px, py - 8, 8, Math.PI * 1.34, Math.PI * 1.66); g.fill(); }   // パラソル
+  g.fillStyle = '#ff8fa8'; star(g, 40, 30, 3.4, 0.4); g.fillStyle = '#fff'; circ(g, -44, 20, 1.6); circ(g, 8, 36, 1.4);
+  g.restore();
+}
+// クルーズの会員証（ランクが上がるほど、星がふえる）
+const CLUBCOL = ['#8fa0d0', '#cfd8e6', '#ffd65a', '#aee9f2', '#ffc8dc'];
+function clubCard(g, t, lv) {
+  g.save(); g.rotate(-0.08 + Math.sin(t * 2) * 0.03); g.fillStyle = 'rgba(0,0,0,.3)'; rr(g, -40, -22, 84, 56, 8); g.fill();
+  const q = g.createLinearGradient(-42, -26, 42, 30); q.addColorStop(0, '#fff'); q.addColorStop(0.4, CLUBCOL[lv]); q.addColorStop(1, '#fff'); g.fillStyle = q; rr(g, -42, -26, 84, 56, 8); g.fill(); g.strokeStyle = '#24307a'; g.lineWidth = 2; rr(g, -42, -26, 84, 56, 8); g.stroke();
+  g.strokeStyle = '#24307a'; g.lineWidth = 3.2; g.lineCap = 'round'; line(g, -20, -10, -20, 16); line(g, -27, -3, -13, -3); g.beginPath(); g.arc(-20, 5, 11, 0.12 * Math.PI, 0.88 * Math.PI); g.stroke(); g.beginPath(); g.arc(-20, -13.5, 3.2, 0, TAU); g.stroke();   // いかり
+  g.fillStyle = '#9be15d'; circ(g, 18, -4, 9); g.fillStyle = '#4d9a2f'; oval(g, 22, -15, 5, 2.4, -0.6); g.fillStyle = '#24307a'; g.fillRect(4, 12, 30, 2.6); g.fillRect(4, 18, 20, 2.6);   // 青りんごの印
+  g.restore(); g.fillStyle = '#ffe27a'; for (let i = 0; i < lv; i++) star(g, -8 * (lv - 1) + i * 16, -40 + Math.sin(t * 4 + i) * 2.5, 5.5, t + i);
+}
 // 夢の国を一周するモノレール（かざり。乗ることはできない）
 let RESORT = null;
 function resort() {
@@ -345,6 +369,11 @@ function station(g, st, S, z, t) {
     glow(g, '#ffc8f0', x, y - 20, 70 + Math.sin(t * 3) * 5, 0.5); g.fillStyle = '#f6efff'; g.fillRect(x - 21, y - 8, 42, 22); g.fillRect(x - 25, y - 22, 10, 36); g.fillRect(x + 15, y - 22, 10, 36); g.fillRect(x - 7, y - 34, 14, 40);
     g.fillStyle = mono >= 0 ? COL[mono] : '#5b8cff'; poly(g, x - 28, y - 21, x - 20, y - 40, x - 12, y - 21); poly(g, x + 12, y - 21, x + 20, y - 40, x + 28, y - 21); g.fillStyle = mono >= 0 ? COL[mono] : '#ff8fc8'; poly(g, x - 10, y - 33, x, y - 58, x + 10, y - 33);
     g.fillStyle = '#7a5ab8'; rr(g, x - 5, y, 10, 14, 5); g.fill(); g.fillStyle = '#ffe27a'; star(g, x, y - 62, 6, t); g.fillRect(x - 21, y - 9, 42, 2.5);
+  } else if (st.name === 'ひみつの島') {               // 浜辺の小屋（かやぶき屋根）
+    g.fillStyle = '#fff3d6'; rr(g, x - 13, y - 4, 26, 17, 3); g.fill(); g.fillStyle = '#c98f4a'; g.fillRect(x - 13, y + 5, 26, 2);
+    g.fillStyle = mono >= 0 ? COL[mono] : '#d9a441'; poly(g, x - 22, y - 3, x - 8, y - 22, x + 8, y - 22, x + 22, y - 3);
+    g.strokeStyle = 'rgba(110,64,18,.4)'; g.lineWidth = 1; for (let k = -2; k <= 2; k++) line(g, x + k * 4, y - 21, x + k * 8, y - 4);
+    g.fillStyle = '#7a4a22'; rr(g, x - 4, y + 2, 8, 11, 3); g.fill(); g.fillStyle = '#ffe27a'; star(g, x, y - 26, 5, t + st.id);
   } else if (st.dream) {                               // 夢の国のパビリオン
     g.fillStyle = '#fff6fd'; rr(g, x - 16, y - 8, 32, 21, 4); g.fill(); g.fillStyle = '#ffb8e6'; for (let i = 0; i < 4; i++) g.fillRect(x - 16 + i * 9, y - 8, 4.5, 21);
     g.fillStyle = mono >= 0 ? COL[mono] : '#a55cff'; g.beginPath(); g.moveTo(x - 22, y - 7); g.quadraticCurveTo(x - 6, y - 14, x, y - 28); g.quadraticCurveTo(x + 6, y - 14, x + 22, y - 7); g.closePath(); g.fill();
@@ -403,6 +432,7 @@ function map(g, cam, W, H, S, v, t) {
   const vis = n => Math.abs(n.x - cam.x) < W / cam.z + 90 && Math.abs(n.y - cam.y) < H / cam.z + 90;
   if (!v.calm) waves(g, cam, W, H, t);
   land(g, t, se); if (vis({ x: M.dreamAt[0], y: M.dreamAt[1] }) || cam.z < 0.5) dreamLand(g, t);
+  { const il = M.nodes[M.isle]; if (vis(il)) isleLand(g, il.x, il.y, t); }
   if (M.fuji && vis({ x: M.fuji[0], y: M.fuji[1] - 60 })) fujiBig(g, M.fuji[0], M.fuji[1], t);
   marks(g, t, vis); rail(g, t);
   const traps = S ? S.traps : null;

@@ -177,6 +177,8 @@ for (const [name, deg, r, pl, flag] of [
   ['氷の王国', 350, 330, '雪だるまのかき氷屋:800:90:d|トナカイのそり乗り場:9000:27:d|氷のボートの旅:60000:12:d|雪の女王の氷のお城:110000:9:d'],
   ['ランタンの塔', 22, 340, 'ヘーゼルナッツのスープ屋:900:90:d|かもの酒場:8000:28:d|空飛ぶランタンの船旅:50000:13:d|長い髪の姫の塔:70000:11:d'],
   ['永遠の子どもの島', 50, 330, '妖精の粉のお菓子屋:700:95:d|まいごの子どもたちのかくれが:10000:26:d|妖精の谷:30000:16:d|空飛ぶ海賊船:85000:11:d'],
+  // ひみつの島：夢の国の西の海にうかぶ、クルーズ船だけが立ちよる小さな島（線路はない。航路の分かれ道から行く）
+  ['ひみつの島', 177.67, 368.3, 'ココナッツジュースの屋台:600:100:d|島の郵便局:3000:50:d|ハンモックの木かげ:5000:40:d|シュノーケルの入り江:14000:25:d|浜辺のバーベキュー場:26000:18:d|海の上のコテージ:70000:13:d|夕日の桟橋レストラン:100000:11:d', 'shop'],
 ]) S.push([name, ...dl(deg, r), '夢の国', pl, flag]);
 const DLAND = Array.from({ length: 72 }, (_, i) => { const a = i * 5, c = Math.max(0, Math.cos((a - 20) * Math.PI / 180)); return dl(a, 262 + 160 * c * c + 13 * Math.sin(a * Math.PI / 180 * 6)); });
 // ---------- 線路 ----------  駅と駅の間のマス： b=青（お金がもらえる） r=赤（お金がへる） c=カード q=ふしぎ（何かが起きる） g=あそび（ミニゲーム）。 ~ は海の道、* は夢の国の道、@ はクルーズ船の航路（マスの場所は VIA で決める）
@@ -396,13 +398,17 @@ const E = `稚内 旭川 bqr
 ランタンの塔 永遠の子どもの島 g *
 永遠の子どもの島 人魚のラグーン cb *
 砂漠の宮殿 ランタンの塔 b *
-火山の島 那覇 bqcgbr ~`;
+火山の島 那覇 bqcgbr ~
+舞浜/夢の国ゲート/3 ひみつの島 qb @
+ひみつの島 冒険の入り江 gq @`;
 // クルーズ船の航路：東京湾を出て、房総半島の南を回って夢の国へ（マスごとの経度・緯度）
 const VIA = { '舞浜 夢の国ゲート': [[140.036, 35.258], [140.091, 35.008], [140.12, 34.615], [140.658, 34.157], [141.333, 33.947]] }, CRUISE = 'ディズニークルーズ';
 // マスを置く場所を、画面の場所で決めておく線（ここに書いたマスは、ほぐす計算でも動かない）。空欄（null）のマスは、いつもどおり等間隔に置く
 const VXY = {
   '敦賀 新潟': [[877, 1502], [800, 1487], [790, 1380], [848, 1290], [940, 1215], [1030, 1120], [1160, 1095], [1287, 1118]],     // 日本海フェリー：若狭湾 → 越前岬の沖 → 能登の沖 → 佐渡の北
   '新潟 小樽': [[1302, 1076], [1340, 950], [1352, 825], [1378, 705], [1318, 585], [1340, 460], [1400, 318], [1500, 275]],        // 日本海フェリー：男鹿の沖 → 津軽の沖 → 奥尻の西 → 積丹の沖
+  '舞浜/夢の国ゲート/3 ひみつの島': [[1462, 1838], [1448, 1905]],                                                                // クルーズ船の分かれ道：房総の南から、まっすぐ南のひみつの島へ
+  'ひみつの島 冒険の入り江': [[1506, 2004], [1530, 1964]],                                                                         // ひみつの島から、夢の国の西の入り江へ
   '越前海岸 敦賀': [null, [896, 1549], null],                                                                                   // 敦賀の港から出る船の通り道をあける
 };
 // ---------- 新幹線 ----------  とまる駅を順に並べる（新幹線に乗ると、この並びの上だけを速く進める）
@@ -432,11 +438,13 @@ S.forEach(([name, lon, lat, area, pl, flag], i) => {
   nodes.push(st); stations.push(st); byName[name] = i; (areas[area] = areas[area] || []).push(i);
 });
 const join = (a, b, kind) => { nodes[a].next.push(b); nodes[b].next.push(a); links.push([a, b, kind]); };   // kind 0=線路 1=海の道 2=夢の国の道 3=クルーズ船
+// 線のはしは、ふつうは駅。「駅A/駅B/3」と書くと、先に書いた「駅A 駅B」の線の3つめのマスから枝分かれする（航路の分かれ道）
+const SQ = {}, at = s => { const m = s.split('/'); return m.length === 3 ? (SQ[m[0] + ' ' + m[1]] || [])[m[2] - 1] : byName[s]; };
 for (const line of E.split('\n')) {
-  const [a, b, kinds, mark] = line.trim().split(/\s+/), A = byName[a], B = byName[b], sea = mark === '~' ? 1 : mark === '*' ? 2 : mark === '@' ? 3 : 0, via = VIA[a + ' ' + b], vxy = VXY[a + ' ' + b]; if (A == null || B == null || !/^[brcqg]+$/.test(kinds)) throw new Error('線路の書き方 ' + line);
-  let prev = A; const n = kinds.length;
-  [...kinds].forEach((k, i) => { const u = (i + 1) / (n + 1), id = nodes.length, pin = !!(vxy && vxy[i]), at = pin ? vxy[i] : via ? proj(...via[i]) : [nodes[A].x + (nodes[B].x - nodes[A].x) * u, nodes[A].y + (nodes[B].y - nodes[A].y) * u]; nodes.push({ id, type: k, x: at[0], y: at[1], pin, cruise: sea === 3, area: nodes[u < 0.5 ? A : B].area, dream: nodes[u < 0.5 ? A : B].dream, next: [] }); join(prev, id, sea); prev = id; });
-  join(prev, B, sea);
+  const [a, b, kinds, mark] = line.trim().split(/\s+/), A = at(a), B = at(b), sea = mark === '~' ? 1 : mark === '*' ? 2 : mark === '@' ? 3 : 0, via = VIA[a + ' ' + b], vxy = VXY[a + ' ' + b]; if (A == null || B == null || !/^[brcqg]+$/.test(kinds)) throw new Error('線路の書き方 ' + line);
+  let prev = A; const n = kinds.length, ids = [];
+  [...kinds].forEach((k, i) => { const u = (i + 1) / (n + 1), id = nodes.length, pin = !!(vxy && vxy[i]), at = pin ? vxy[i] : via ? proj(...via[i]) : [nodes[A].x + (nodes[B].x - nodes[A].x) * u, nodes[A].y + (nodes[B].y - nodes[A].y) * u]; nodes.push({ id, type: k, x: at[0], y: at[1], pin, cruise: sea === 3, area: nodes[u < 0.5 ? A : B].area, dream: nodes[u < 0.5 ? A : B].dream, next: [] }); ids.push(id); join(prev, id, sea); prev = id; });
+  join(prev, B, sea); SQ[a + ' ' + b] = ids;
 }
 // 新幹線のつながり
 const shinNext = stations.map(() => []), shinLinks = [];
@@ -464,5 +472,5 @@ function dist(from) {
 if (dist(0).some(v => v > 900)) throw new Error('つながっていないマスがある');
 const unflat = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
 const dense = (poly, step) => { const out = []; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step)); for (let k = 0; k < n; k++) out.push(proj(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n)); }); return out; };
-root.TMAP = { nodes, stations, props, links, byName, dist, proj, CAT, AREAS, areas, WHO, shinNext, shinLinks, shinReach, airports: stations.filter(s => s.air).map(s => s.id), marks: MARK, land: LANDXY.map(unflat), lake: unflat(LAKEXY), far: FARXY.map(unflat), fuji: (() => { const q = ['甲府', '河口湖', '箱根', '静岡'].map(n => nodes[byName[n]]); return [q.reduce((a, n) => a + n.x, 0) / 4 - 8, q.reduce((a, n) => a + n.y, 0) / 4 + 72]; })(), dream: dense(DLAND, 0.5), dreamAt: proj(...dl(0, 0)), resort: Array.from({ length: 120 }, (_, i) => { const a = i * 3, c = Math.max(0, Math.cos((a - 20) * Math.PI / 180)); return proj(...dl(a, 238 + 160 * c * c)); }), CRUISE, cruise: [byName['舞浜'], ...nodes.filter(n => n.cruise).map(n => n.id), byName['夢の国ゲート']] };
+root.TMAP = { nodes, stations, props, links, byName, dist, proj, CAT, AREAS, areas, WHO, shinNext, shinLinks, shinReach, airports: stations.filter(s => s.air).map(s => s.id), marks: MARK, land: LANDXY.map(unflat), lake: unflat(LAKEXY), far: FARXY.map(unflat), fuji: (() => { const q = ['甲府', '河口湖', '箱根', '静岡'].map(n => nodes[byName[n]]); return [q.reduce((a, n) => a + n.x, 0) / 4 - 8, q.reduce((a, n) => a + n.y, 0) / 4 + 72]; })(), dream: dense(DLAND, 0.5), dreamAt: proj(...dl(0, 0)), isle: byName['ひみつの島'], resort: Array.from({ length: 120 }, (_, i) => { const a = i * 3, c = Math.max(0, Math.cos((a - 20) * Math.PI / 180)); return proj(...dl(a, 238 + 160 * c * c)); }), CRUISE, cruise: [byName['舞浜'], ...nodes.filter(n => n.cruise).map(n => n.id), byName['夢の国ゲート']] };
 })(typeof window !== 'undefined' ? window : globalThis);

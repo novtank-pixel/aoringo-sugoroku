@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 16, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const sameRule = v => v === VER || (VER === 16 && v >= 13 && v <= 15);   // 版14〜16は待ち時間と画面の守りを変えただけで、旅の決まりは版13と同じ。版13〜15の「つづき」と部屋も開ける（次に版を上げると自動で外れる）
+const VER = 18, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const sameRule = v => v === VER;   // 版18で駅とマスが増え、乗船スタンプも足した＝旅の決まりが変わったので、前の版の「つづき」と部屋は開けない（決まりを変えない直しの時は、ここに前の版の番号を足す）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -69,6 +69,7 @@ const snd = {
   // ここから、新しい場面の音
   stamp: () => { drum(0.3); tone(hz(84), 0.16, 0.13, 0.03, 'triangle'); tone(hz(91), 0.3, 0.1, 0.1, 'sine'); },
   fairy: () => { chime([84, 88, 91, 96, 100, 103], 0.07, 0.07); hiss(0.7, 0.04, 0.1, 8000, 11000); },
+  splash: () => { hiss(0.34, 0.05, 0, 1900, 500, 'lowpass'); hiss(0.1, 0.035, 0.03, 5200); },
   magic: () => { for (let i = 0; i < 14; i++) tone(hz(72 + i * 2 + (i % 3)), 0.3, 0.06, i * 0.045, 'sine'); hiss(0.8, 0.05, 0, 5000, 10000); chime([96], 0, 0.08, 0.65); },
   shin: () => fanfare(1.7, () => { hiss(1.6, 0.22, 0, 500, 5200, 'bandpass'); tone(180, 1.5, 0.1, 0, 'sawtooth', 640); for (const n of [81, 85]) tone(hz(n), 0.45, 0.08, 0, 'square'); }),
   jet: () => fanfare(2, () => { hiss(2.0, 0.24, 0, 300, 7000, 'bandpass'); tone(110, 1.9, 0.12, 0, 'sawtooth', 880); chime([79, 84, 88], 0.12, 0.08, 1.4); }),
@@ -128,11 +129,11 @@ const SPEEDS = ['ふつう', 'はやい', 'とてもはやい'], SPEED_NOTE = ['
 let tapWait = 0; const tapMode = () => { const s = S(); return speed() === 0 && !!s && me >= 0 && !s.seats[me].away; };
 let steps = [], cur = null;
 const busy = () => !!cur || steps.length > 0;
-function clearSteps(keep) { const hold = keep && cur && cur.wait && cur.tap === 2 ? cur : null; steps = []; cur = hold; V.path = null; V.floats = []; dice = null; if (!hold) banner(null); HANABI.stop(); }   // keep＝自分宛ての「タップで次へ」の札は、出したままにする
+function clearSteps(keep) { const hold = keep && cur && cur.wait && cur.tap === 2 ? cur : null; steps = []; cur = hold; V.path = null; V.floats = []; dice = null; if (!hold) banner(null); HANABI.stop(); AOVOYAGE.stop(); }   // keep＝自分宛ての「タップで次へ」の札は、出したままにする
 function step(o) { steps.push(o); }
 function tickSteps() {
   const t = now();
-  if (!cur) { cur = steps.shift(); if (!cur) return; cur.t0 = t; cur.d = (cur.dur || 0) * (cur.move ? (quick() ? 0.5 : 1) : hold()); cur.wait = !!cur.tap && tapMode(); if (cur.wait) cur.d = cur.tap === 2 || link.local ? Infinity : Math.max(cur.d, 12000); if (cur.start) cur.start(); key = ''; }
+  if (!cur) { cur = steps.shift(); if (!cur) return; cur.t0 = t; cur.d = cur.fixed ? cur.dur : (cur.dur || 0) * (cur.move ? (quick() ? 0.5 : 1) : hold()); cur.wait = !!cur.tap && tapMode(); if (cur.wait) cur.d = cur.tap === 2 || link.local ? Infinity : Math.max(cur.d, 12000); if (cur.start) cur.start(); key = ''; }
   if (cur.wait && cur.d === Infinity && !tapMode()) cur.d = 0;   // 待っている間に「おまかせ」に変わったら、止めたままにしない
   const u = cur.d ? clamp((t - cur.t0) / cur.d, 0, 1) : 1; if (cur.update) cur.update(u);
   if (u >= 1) { const c = cur; cur = null; if (c.end) c.end(); if (!steps.length) syncV(); key = ''; }
@@ -143,6 +144,29 @@ const nearby = i => { V.actor = i; if (camMode !== 'all') camMode = 'follow'; };
 const banStep = (o, dur, before) => step({ dur, tap: tapWait, start: () => { if (before) before(); banner(o); }, end: () => banner(null) });
 const TONE = { good: '#8fe06a', bad: '#ff8fa8', odd: '#c79aff' };
 
+// クルーズ船の出航ムービー（絵と音だけ）。その旅で、人がはじめて船に乗りこむ時に1回。メニューからは、いつでも見られる
+let voyageSeen = '';
+function voyageFresh(s) {
+  let v = voyageSeen; try { v = sessionStorage.getItem('aosu_voyage') || v; } catch (e) { /* 覚えられなくても進む */ }
+  if (v === s.seed) return false; voyageSeen = s.seed; try { sessionStorage.setItem('aosu_voyage', s.seed); } catch (e) { /* 同上 */ } return true;
+}
+// クルーズの会員証の色と、ランクごとの特典の説明
+const CLUBCOL = ['#8fa0d0', '#cfd8e6', '#ffd65a', '#aee9f2', '#ffc8dc'], CLUBPERK = ['船に乗りこむたびに、乗船スタンプが1つ たまります。', '乗るたびに、船からおくりもののお金。', 'おくりものが2倍。船の上で、こまった出来事が起きません。', 'おくりものが3倍。乗るたびに、カードも1枚。', 'おくりものが4倍。乗るたびに、カードも1枚。'];
+// 船の行き先と出る所を、歩く道すじから決める。駅に着かずに海の上で止まる時は、止まったマスからいちばん近い港へ向かうことにする
+function voyagePlan(p, bd, n) {
+  const N = M.nodes, T = M.byName['舞浜'], G = M.byName['夢の国ゲート'], C = M.byName['冒険の入り江'], I = M.isle, kind = { [T]: 'port', [G]: 'dream', [C]: 'dream', [I]: 'isle' }, from = p[bd], place = from === T ? 'city' : from === I ? 'cay' : 'dream';
+  let e = bd + 1; while (e < n && N[p[e]].cruise) e++;
+  if (kind[p[e]] && p[e] !== from) return [kind[p[e]], false, place];
+  const d = M.dist(p[e]), order = (from === T ? [G, I, C] : from === I ? [T, G, C] : [T, I, G, C]).filter(x => x !== from);
+  return [kind[order.reduce((a, b) => d[b] < d[a] ? b : a)], false, place];
+}
+function voyageStep(seat, to, first, from) {   // first＝メニューから。順番待ちの先頭に入れて、すぐ始める
+  const st = { fixed: true, dur: (AOVOYAGE.LEN + 15) * 1000, skip: false,
+    start: () => { const s = S(), on = s && seat >= 0 && s.seats[seat]; if (on) nearby(seat); banner(null); cue('voyage', AOVOYAGE.LEN + 1);
+      AOVOYAGE.play({ to, from, who: on ? label(seat) : '', char: on ? on.char : 0, calm, sfx: { horn: snd.ship, up: snd.up, bang: snd.bang, chime: snd.fairy, splash: snd.splash, arrive: snd.magic } }, () => { st.d = 0; }); },
+    end: () => { AOVOYAGE.stop(); special = null; } };
+  if (first) steps.unshift(st); else step(st);
+}
 // 起きたことを、順番に絵と音にする
 function show() {
   const s = S(); if (!s) return; me = mySeat(); const mine = i => i >= 0 && i === me && !s.seats[i].away, ch = i => s.seats[i].char, pn = id => M.props[id].name, sn = id => M.nodes[id].name;
@@ -152,7 +176,7 @@ function show() {
     else if (o.e === 'month') { const m = o.m, y = o.year, sea = WORDS.season[m]; step({ dur: m === 4 || sea ? 1600 : 700, tap: m === 4 || sea ? 1 : 0, start: () => { V.mi = (m + 8) % 12; V.year = y; if (m === 4) banner({ title: `${y}年目のはじまり`, text: y === s.cfg.years ? 'いよいよ最後の1年です！' : '4月です。今年も旅に出よう。', color: '#b8f27a' }); else if (sea) banner({ title: sea[0], text: sea[1], color: sea[2] }); else toast(`${m}月になりました`); }, end: () => banner(null) }); }
     else if (o.e === 'dest') { const n = M.nodes[o.node]; step({ dur: 2200, tap: 1, start: () => { V.dest = o.node; camMode = 'dest'; banner({ title: o.why ? `目的地が「${n.name}」に変わった！` : `次の目的地は「${n.name}」！`, text: `${n.area}　一番のりの賞金 ${fmt(S().bonus)}`, color: '#ff5f8d' }); snd.dest(); }, end: () => { banner(null); camMode = 'follow'; } }); }
     else if (o.e === 'roll') step({ dur: 1150, start: () => { nearby(o.s); dice = { vals: o.dice, t0: now(), shin: o.shin }; snd.dice(); }, update: u => { if (u > 0.62 && dice && !dice.done) { dice.done = true; snd.stop(); } }, end: () => { dice = null; } });
-    else if (o.e === 'walk') { const p = o.path, n = p.length - 1; if (!n) continue; let last = 0, horn = false; step({ move: true, dur: Math.min(3200, 190 * n), skip: false, start: () => { nearby(o.s); V.path = p; V.tok[o.s].moving = true; }, update: u => { const f = u * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); q.lift = Math.sin(v * Math.PI) * 9; q.ride = a.cruise || b.cruise ? 'ship' : null; if (q.ride && !horn) { horn = true; snd.ship(); } if (Math.floor(f) > last) { last = Math.floor(f); snd.step(last); } }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.lift = 0; q.moving = false; q.ride = rideAt(p[n]); V.path = null; } }); }
+    else if (o.e === 'walk') { const p = o.path, n = p.length - 1; if (!n) continue; const bd = p.findIndex((id, i) => i < n && !M.nodes[id].cruise && M.nodes[p[i + 1]].cruise); if (bd >= 0 && !s.seats[o.s].cpu && !s.seats[o.s].away && voyageFresh(s)) voyageStep(o.s, ...voyagePlan(p, bd, n)); let last = 0, horn = false; step({ move: true, dur: Math.min(3200, 190 * n), skip: false, start: () => { nearby(o.s); V.path = p; V.tok[o.s].moving = true; }, update: u => { const f = u * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); q.lift = Math.sin(v * Math.PI) * 9; q.ride = a.cruise || b.cruise ? 'ship' : null; if (q.ride && !horn) { horn = true; snd.ship(); } if (Math.floor(f) > last) { last = Math.floor(f); snd.step(last); } }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.lift = 0; q.moving = false; q.ride = rideAt(p[n]); V.path = null; } }); }
     else if (o.e === 'ride') { const p = o.path, n = p.length - 1; step({ move: true, dur: Math.min(2600, 800 + 420 * n), skip: false, start: () => { nearby(o.s); snd.shin(); V.path = p; const q = V.tok[o.s]; q.moving = true; q.ride = 'train'; }, update: u => { const e = u * u * (3 - 2 * u), f = e * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.moving = false; q.ride = null; V.path = null; } }); }
     else if (o.e === 'board') step({ dur: 500, start: () => { nearby(o.s); toast(o.k === 'gate' ? 'どこでも改札がひらいた！' : `${who}さんは 飛行機に乗ります`); } });
     else if (o.e === 'fly') { const kind = o.k === 'air' || o.k === 'sky' ? 'plane' : o.k === 'gate' ? null : 'balloon'; step({ move: true, dur: kind === 'plane' ? 2000 : 1500, start: () => { nearby(o.s); (kind === 'plane' ? snd.jet : o.k === 'gate' ? snd.magic : snd.fly)(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; q.ride = kind; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 130; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; q.ride = null; } }); }
@@ -187,9 +211,11 @@ function show() {
     else if (o.e === 'lot') banStep({ title: ['ざんねん、はずれ…', '4等 当たり！', '2等 大当たり！', '1等！！ 超大当たり！！'][o.k], text: o.k ? '宝くじが当たりました。' : '参加賞のティッシュ代をもらいました。', art: 'coin', char: o.k ? null : ch(o.s), mv: 'cry', color: o.k ? '#ffe27a' : '#b9c4ff' }, 1900, () => { (o.k >= 2 ? snd.cheer : o.k ? snd.good : snd.bad)(); });
     else if (o.e === 'steal') { if (mine(o.to)) banStep({ title: 'カードを とられた！', text: `${who}さんの どろぼう猫が、\n「${E.CARDS[o.card].name}」を持っていきました。`, char: ch(o.to), mv: 'cry', color: '#ff8fa8' }, 2000, snd.bad); else step({ dur: 900, start: () => { toast(`どろぼう猫が ${label(o.to)}さんの「${E.CARDS[o.card].name}」を とってきた`); snd.card(); } }); }
     else if (o.e === 'lose') { if (mine(o.s)) banStep({ title: 'カードを なくした…', text: `「${E.CARDS[o.card].name}」を なくしてしまいました。`, char: ch(o.s), mv: 'cry', color: '#ff8fa8' }, 2000, snd.bad); else step({ dur: 900, start: () => { toast(`${who}さんは「${E.CARDS[o.card].name}」を なくしてしまった`); snd.bad(); } }); }
-    else if (o.e === 'stamp') { if (mine(o.s)) step({ dur: 500, start: () => { floatAt(o.s, 'スタンプ！', '#ff9db4'); toast(`${sn(o.st)}駅のスタンプを押しました（${o.n}こめ）`); snd.stamp(); } }); }
+    else if (o.e === 'stamp') { if (mine(o.s)) step({ dur: 500, start: () => { floatAt(o.s, 'スタンプ！', '#ff9db4'); toast(`${sn(o.st)}${M.nodes[o.st].dream ? '' : '駅'}のスタンプを押しました（${o.n}こめ）`); snd.stamp(); } }); }
     else if (o.e === 'rally') banStep({ title: `駅スタンプ ${o.n}こ 達成！`, text: `${who}さんに ごほうび。\n+${fmt(o.v)} と、カード1枚`, art: 'stamp', color: '#ff8fa8' }, 2200, () => { nearby(o.s); snd.cheer(); });
     else if (o.e === 'region') banStep({ title: `${o.area}を 制覇！`, text: `${who}さんは、${o.area}の駅を ぜんぶ回りました。\nごほうび +${fmt(o.v)}`, char: ch(o.s), mv: 'spin', color: '#ffe27a' }, 2600, () => { nearby(o.s); snd.mono(); });
+    else if (o.e === 'sail') { if (mine(o.s)) step({ dur: 600, start: () => { floatAt(o.s, '乗船スタンプ！', '#8fd3ff'); toast(`乗船スタンプ ${o.n}こめ` + (o.lv ? `（${E.CLUB_NAME[o.lv]}会員）` : '')); snd.stamp(); } }); }
+    else if (o.e === 'club') banStep({ title: `${E.CLUB_NAME[o.lv]}会員に なりました！`, text: `${who}さんは、クルーズ船に ${o.n}回 乗りました。\nお祝い +${fmt(o.v)} と、${o.lv === 4 ? '青りんごの精' : 'カード1枚'}`, art: 'club' + o.lv, color: CLUBCOL[o.lv] }, 2600, () => { nearby(o.s); snd.cheer(); });
     else if (o.e === 'again') { tapWait = 0; banStep({ title: 'もう1回！', text: `${who}さんの番が、もう一度きます。`, char: ch(o.s), mv: 'jump' }, 1300, () => { nearby(o.s); snd.good(); }); }
     else if (o.e === 'rest') { if (mine(o.s)) banStep({ title: '1回休み', text: 'この番は おやすみです。', char: ch(o.s), mv: 'cry', color: '#b9a8ff' }, 1300, () => { nearby(o.s); snd.sleep(); }); else step({ dur: 800, start: () => { nearby(o.s); toast(`${who}さんは 1回休みです`); snd.sleep(); } }); }
     else if (o.e === 'eco') step({ dur: 500, start: () => { if (!o.v) toast('景気が ふつうにもどりました'); snd.eco(o.v >= 0); key = ''; } });
@@ -497,6 +523,10 @@ function stationView(id) {
 }
 function stampView() {
   const s = S(), p = s.seats[me], B = $('menuBox'), next = E.STAMP_AT.find(n => n > p.nst); head(B, '駅スタンプ帳', `${p.nst} / ${M.stations.length}こ` + (next ? `　次のごほうびは ${next}こ` : '　ぜんぶ集めました！') + '\n地方の駅をぜんぶ回ると、制覇ボーナスがもらえます');
+  { const lv = E.clubLv(p), nx = E.CLUB[lv + 1], c = el('div', 'club'), tx = el('div', ''), dots = el('div', 'sails'); c.style.setProperty('--c', CLUBCOL[lv]);
+    tx.append(el('b', '', lv ? `クルーズ ${E.CLUB_NAME[lv]}会員` : 'クルーズ会員証'), el('p', '', `乗船スタンプ ${p.sail}こ` + (nx ? `\nあと${nx - p.sail}回で ${E.CLUB_NAME[lv + 1]}会員` : '\nいちばん上のランクです！')));
+    for (let k = 1; k <= Math.max(E.CLUB[4], p.sail); k++) dots.append(el('i', (k <= p.sail ? 'on' : '') + (E.CLUB.includes(k) ? ' rank' : ''))); tx.append(dots, el('small', '', CLUBPERK[lv]));
+    c.append(anim(96, 84, (q, t) => DR.art(q, 'club' + lv, 48, 50, 1, t)), tx); B.append(c); }
   for (const area of M.AREAS) { const l = M.areas[area], got = l.filter(x => p.stamps[x]).length, h = el('h3', '', `${area}　${got}/${l.length}`), box = el('div', 'stamps'); if (got === l.length) h.append(el('em', 'oshi', '制覇！')); for (const x of l) box.append(el('span', p.stamps[x] ? 'on' : '', M.nodes[x].name)); B.append(h, box); }
   const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('menu').classList.remove('on'))); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
 }
@@ -637,8 +667,9 @@ function menu() {
   t(P.bgm, '音楽 オン', '音楽 オフ', () => { P.bgm = !P.bgm; AOBGM.on(P.bgm); save(); menu(); }); t(P.se, '効果音 オン', '効果音 オフ', () => { P.se = !P.se; save(); menu(); });
   if (x) m.append(btn('sub', 'スタンプ帳', stampView));
   m.append(btn('sub', 'あそびかた', () => { close(); help(); }), btn('sub', '目的地を見る', () => { close(); lookAt(s.dest); }));
+  m.append(btn('sub', 'クルーズのムービー', () => { close(); voyageStep(me, 'dream', true); }));
   if (s.fest) m.append(btn('sub', '会場を見る', () => { close(); lookAt(s.fest.node); }));
-  m.append(btn('sub', '夢の国を見る', () => { close(); lookAt(M.byName['お城の広場']); }), btn('sub', 'やめて もどる', () => { close(); leave(); }));
+  m.append(btn('sub', '夢の国を見る', () => { close(); lookAt(M.byName['お城の広場']); }), btn('sub', 'ひみつの島を見る', () => { close(); lookAt(M.isle); }), btn('sub', 'やめて もどる', () => { close(); leave(); }));
   B.append(m); const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(btn('main', 'とじる', close)); B.append(r); $('menu').classList.add('on');
 }
 function help() { const B = $('helpBox'); head(B, 'あそびかた'); WORDS.howto.forEach(([h, p]) => B.append(el('h3', '', h), el('p', '', p))); B.append(el('h3', '', 'キャラの特技')); E.SKILL.forEach((k, i) => B.append(el('p', '', `・${CAST[i].name}「${k[0]}」：${k[1]}`))); B.append(el('h3', '', `カードの一覧（${E.CARDS.length}種類）`)); for (const c of E.CARDS) B.append(el('p', '', `・${c.name}：${c.desc}`)); const r = el('div', 'row sticky'); r.append(btn('main', 'とじる', () => $('help').classList.remove('on'))); B.append(r); $('help').classList.add('on'); B.scrollTop = 0; }
@@ -681,6 +712,7 @@ let lt = now(); function frame() {
   requestAnimationFrame(frame); const n = now(), dt = Math.min(0.05, (n - lt) / 1000); if (dt < 0.012) return; lt = n; const t = n / 1000; music();
   try { pump(); if (screen === 'game' || screen === 'lobby') sync(); } catch (e) { if (DEV) { console.error(e); window.__err = String(e && e.stack || e); } }
   camera(dt);
+  if (AOVOYAGE.playing) return;
   g.setTransform(D, 0, 0, D, 0, 0); f.setTransform(D, 0, 0, D, 0, 0); f.clearRect(0, 0, W, H);
   const playing = screen === 'game' && S();
   DR.map(g, cam, W, H, playing ? S() : null, playing ? V : { cx: V.cx, cy: V.cy, tok: [], floats: [], dest: -1, opts: null, path: null, mi: TITLE_MI, calm }, t);
@@ -724,5 +756,5 @@ fetch('ver.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text(
   const back = mem('aosu_back'); mem('aosu_back', null);
   if (back === 'solo') { const q = load(SOLO, null); if (q && sameRule(q.v)) solo(q.log); } else if (back && P.name && API) enter($('jGo'), back);
 }
-if (DEV) window.__game = { look: (x, y, z) => { manual = { x, y, z: z || baseZ() }; camMode = 'manual'; key = ''; }, kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); }, drain: () => { let n = 0; while (cur || steps.length) { let c = cur; if (!c) { c = steps.shift(); c.t0 = now(); c.d = 0; if (c.start) c.start(); } cur = null; if (c.update) c.update(1); if (c.end) c.end(); n++; } syncV(); key = ''; return n; }, views: { shopView, handView, owned, stationView, stampView, settleView, fin, askView, menu, help } };
+if (DEV) window.__game = { look: (x, y, z) => { manual = { x, y, z: z || baseZ() }; camMode = 'manual'; key = ''; }, kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); }, voyage: (to, from) => voyageStep(me, to || 'dream', true, from), drain: () => { let n = 0; while (cur || steps.length) { let c = cur; if (!c) { c = steps.shift(); c.t0 = now(); c.d = 0; if (c.start) c.start(); } cur = null; if (c.update) c.update(1); if (c.end) c.end(); n++; } syncV(); key = ''; return n; }, views: { shopView, handView, owned, stationView, stampView, settleView, fin, askView, menu, help } };
 })();

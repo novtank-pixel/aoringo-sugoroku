@@ -60,6 +60,9 @@ const SKILL = [
   ['魔法のひとふり', '目的地の賞金が1.15倍'], ['まけずぎらい', '赤マスの出費が4分の1'], ['ケアロボット', '影の大王のいたずらの出費が半分。病院の収益が1.5倍'],
 ];
 const HAND = 8, MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3], FUKUI = stations.filter(s => s.fukui).map(s => s.id), START = M.byName['福井'], GATE = M.byName['夢の国ゲート'], CASTLE = M.byName['お城の広場'];
+const ISLE = M.isle;                                 // ひみつの島（船でしか行けない）
+// クルーズの会員ランク：乗船スタンプ（船に乗りこんだ回数）がこの数になると上がる
+const CLUB = [0, 1, 2, 4, 7], CLUB_NAME = ['', 'シルバー', 'ゴールド', 'プラチナ', 'パール'], clubLv = p => { let l = 0; while (l < 4 && (p.sail || 0) >= CLUB[l + 1]) l++; return l; };
 const STAMP_AT = [5, 10, 15, 20, 30, 40, 50, 65, 80, 100, 120, stations.length], BAND = [0, 1, 3], DREAMERS = [2, 4, 5, 6], WHO = M.WHO;
 // 青マス・赤マスの月ごとの倍率。夏（7〜9月）は青が多く赤が少ない。冬（12〜2月）はその逆。あいだの月は少しずつ移る
 const BLUE = { 4: 1, 5: 1.1, 6: 1.3, 7: 1.6, 8: 2, 9: 1.5, 10: 1, 11: 0.8, 12: 0.6, 1: 0.5, 2: 0.5, 3: 0.8 }, RED = { 4: 1, 5: 0.9, 6: 0.8, 7: 0.6, 8: 0.5, 9: 0.7, 10: 1, 11: 1.2, 12: 1.6, 1: 2, 2: 1.7, 3: 1.2 };
@@ -76,7 +79,7 @@ function start(seed, people, cfg) {
   S.seats = people.slice(0, 4).map(p => ({ id: p.id, name: p.name, char: p.char, cpu: false, away: false }));
   while (S.seats.length < 4) S.seats.push({ id: '', name: '', char: free.shift(), cpu: true, away: false });
   for (let i = 3; i > 0; i--) { const j = ri(S, 0, i); [S.seats[i], S.seats[j]] = [S.seats[j], S.seats[i]]; }   // 回る順もくじ引き
-  for (const p of S.seats) { Object.assign(p, { at: START, money: 8000, cards: [CI.two], half: false, free: false, reform: false, boost: false, slow: false, rest: 0, shield: 0, again: false, used: false, ok: false, stamps: new Array(stations.length).fill(0), nst: 1, stat: { dest: 0, yd: 0, blue: 0, red: 0, prank: 0, used: 0, game: 0, up: 0 } }); p.stamps[START] = 1; }
+  for (const p of S.seats) { Object.assign(p, { at: START, money: 8000, cards: [CI.two], half: false, free: false, reform: false, boost: false, slow: false, rest: 0, shield: 0, again: false, used: false, ok: false, sail: 0, stamps: new Array(stations.length).fill(0), nst: 1, stat: { dest: 0, yd: 0, blue: 0, red: 0, prank: 0, used: 0, game: 0, up: 0 } }); p.stamps[START] = 1; }
   S.dest = nextDest(S, START); S.hist.push([0, 1, 2, 3].map(i => assets(S, i)));
   S.out.push({ e: 'begin' }, { e: 'dest', node: S.dest }, { e: 'month', m: 4, year: 1 }); yearGift(S);
   return S;
@@ -133,6 +136,13 @@ function stamp(S, i, st) {                           // 駅のスタンプ。集
   const p = S.seats[i]; if (p.stamps[st]) return; p.stamps[st] = 1; p.nst++; S.out.push({ e: 'stamp', s: i, st, n: p.nst });
   if (STAMP_AT.includes(p.nst)) { const v = round(p.nst * 300 * yf(S)); S.out.push({ e: 'rally', s: i, n: p.nst, v }); pay(S, i, v, 'rally'); gain(S, i, drawCard(S)); }
   const area = stations[st].area, l = M.areas[area]; if (l.every(x => p.stamps[x])) { const v = round(l.length * 1500 * yf(S)); S.out.push({ e: 'region', s: i, area, v }); pay(S, i, v, 'rally'); }
+}
+// 船に乗りこんだ：乗船スタンプが1つ。数がたまると会員ランクが上がって、お祝いがもらえる。会員は、乗るたびにおくりもの
+function embark(S, i) {
+  const p = S.seats[i], lv0 = clubLv(p); p.sail++; const lv = clubLv(p);
+  S.out.push({ e: 'sail', s: i, n: p.sail, lv });
+  if (lv > lv0) { const v = round([0, 1000, 3000, 6000, 12000][lv] * yf(S)); S.out.push({ e: 'club', s: i, lv, n: p.sail, v }); pay(S, i, v, 'rally'); if (lv === 4) giveFairy(S, i); else gain(S, i, drawCard(S)); }
+  else if (lv) { pay(S, i, round(lv * 300 * yf(S)), 'gift'); if (lv >= 3) gain(S, i, drawCard(S)); }
 }
 // 影の大王がつく。ランタンと青りんごの精は、1回ふせぐ
 function setKing(S, to, from) {
@@ -229,6 +239,7 @@ function reach(S, i, at) {
 // 着いた時に起きること
 function arrive(S, at, path) {
   const i = S.turn, p = S.seats[i], n = nodes[at];
+  if (path.some((id, k) => k < path.length - 1 && !nodes[id].cruise && nodes[path[k + 1]].cruise)) embark(S, i);   // 船でないマスから、船のマスへ＝乗りこんだ
   if (S.tanuki === i) {                              // 通りがかった相手に、影の大王が乗りうつる
     let to = -1; for (const x of path.slice(1)) S.seats.forEach((q, k) => { if (k !== i && q.at === x) to = k; });
     if (to >= 0) setKing(S, to, i);
@@ -293,13 +304,31 @@ const DREAMLAND = [
   [4, (S, i) => { note(S, i, 'おとぎの森の光', '木のかげから、青りんごの精がついてきました。', { tone: 'good', art: 'fairy' }); giveFairy(S, i); }],
   [5, (S, i) => { note(S, i, 'おみやげのくじ', '夢の国のくじで、カードが当たりました。', { tone: 'good' }); gain(S, i, drawCard(S)); }],
 ];
+// クルーズ船の上の出来事。ゴールド会員からは、こまった出来事（calm の行）が起きない
+const calm = p => clubLv(p) >= 2;
 const CRUISE = [
   [6, (S, i) => { note(S, i, 'クルーズ船のショー', 'デッキで歌とおどりを楽しみました。船からのおくりものも。', { tone: 'good', art: 'ship' }); pay(S, i, amt(S, 12, 26), 'gift'); }],
-  [6, (S, i) => { note(S, i, '船長さんにあいさつ', '「よい旅を！」記念に、カードをもらいました。', { tone: 'good', art: 'ship' }); gain(S, i, drawCard(S)); }],
+  [5, (S, i) => { note(S, i, '船長さんにあいさつ', '「よい旅を！」記念に、カードをもらいました。', { tone: 'good', art: 'ship' }); gain(S, i, drawCard(S)); }],
   [5, (S, i, p) => { note(S, i, 'ごちそうビュッフェ', '食べほうだいで元気いっぱい。もう1回 自分の番です！', { tone: 'good', art: 'ship' }); p.again = true; }],
   [5, (S, i) => { note(S, i, '海の上の花火', '夜空に大きな花。みんなにも、しあわせのおすそわけ。', { tone: 'good', art: 'ship' }); for (let k = 0; k < 4; k++) pay(S, k, round((k === i ? 2000 : 500) * yf(S)), 'gift'); }],
-  [3, (S, i, p) => { note(S, i, '船よい…', '波が高くて、ふらふら。次の番は1回休みです。', { tone: 'bad', art: 'ship' }); p.rest = 1; }],
+  [3, (S, i, p) => { if (calm(p)) return; note(S, i, '船よい…', '波が高くて、ふらふら。次の番は1回休みです。', { tone: 'bad', art: 'ship' }); p.rest = 1; }],
   [4, (S, i) => { note(S, i, 'イルカの群れ', 'イルカといっしょに、青りんごの精がやってきました。', { tone: 'good', art: 'fairy' }); giveFairy(S, i); }],
+  [5, (S, i) => { note(S, i, '出航パーティー', 'デッキでカウントダウン。汽笛にあわせて、みんなで手をふりました。', { tone: 'good', art: 'ship' }); pay(S, i, amt(S, 10, 22), 'gift'); }],
+  [5, (S, i) => { const r = pickR(S, ['海の底のレストラン', '絵が動きだすレストラン', '王宮のレストラン']); note(S, i, '日替わりレストラン', `今夜のテーブルは「${r}」。おみやげに、カードをもらいました。`, { tone: 'good' }); gain(S, i, drawCard(S)); }],
+  [4, (S, i) => { note(S, i, 'タオルの動物', '部屋にもどると、ベッドの上にタオルのゾウさん。そばに「りんごのお守り」がありました。', { tone: 'good' }); gain(S, i, CI.charm); }],
+  [4, (S, i) => { note(S, i, 'ドアのポケットのおくりもの', 'ほかのお客さんから、プレゼントがとどいていました。お返しに、みんなにもおすそわけ。', { tone: 'good' }); gain(S, i, drawCard(S)); for (let k = 0; k < 4; k++) if (k !== i) pay(S, k, round(300 * yf(S)), 'gift'); }],
+  [4, (S, i) => { note(S, i, 'ウォータースライダー', '船のまわりを、ぐるっと一周！ いきおいがついて「二倍汽笛」をもらいました。', { tone: 'good' }); gain(S, i, CI.two); }],
+  [4, (S, i) => { note(S, i, '船内のなぞとき', '絵の中の手がかりを追って、船じゅうを探検。みごと解決して、めずらしいカードをもらいました。', { tone: 'good' }); gain(S, i, pickR(S, [CI.three, CI.balloon, CI.hour, CI.free, CI.full, CI.ring])); }],
+  [4, (S, i) => { note(S, i, '海賊ナイト', '海賊のかっこうでパーティー。デッキのすみに、あやしい箱が…', { tone: 'odd', art: 'ship' }); return ask(S, i, 'box'); }],
+  [4, (S, i) => { note(S, i, '星空のデッキ', '夜のデッキにねころぶと、流れ星がひとつ。「願いを1つ、かなえよう」', { tone: 'good' }); return ask(S, i, 'wish'); }],
+  [4, (S, i) => { const w = npc(S, i, BAND); note(S, i, `${WHO[w]}のデッキライブ`, '海の風にのって、歌声がひびきました。音楽の物件にも売り上げが入ります。', { who: w, tone: 'good', mv: 'sing' }); pay(S, i, amt(S, 8, 18) + round(count(S, i, 'm') * 400 * yf(S)), 'gift'); }],
+  [4, (S, i) => { const w = npc(S, i, DREAMERS); note(S, i, `${WHO[w]}と記念写真`, '船の大階段で、はいチーズ。写真がとぶように売れました。', { who: w, tone: 'good', mv: 'wave' }); pay(S, i, amt(S, 8, 18) + round(count(S, i, 'd') * 300 * yf(S)), 'gift'); }],
+  [3, (S, i) => { note(S, i, '操舵室を見学', '船長さんが、かじをにぎらせてくれました。「ぴったり切符」をもらいました。', { tone: 'good', art: 'ship' }); gain(S, i, CI.just); }],
+  [4, (S, i, p) => { note(S, i, '船の上のビンゴ大会', 'ビンゴ！ 賞品は、次に買う物件1つが半額になる「はんこ」でした。', { tone: 'good' }); p.half = true; }],
+  [3, (S, i) => { note(S, i, 'お部屋がグレードアップ', '海の見えるベランダつきの部屋に。乗船スタンプも、おまけで1つ押してもらえました。', { tone: 'good', art: 'ship' }); embark(S, i); }],
+  [3, (S, i, p) => { if (p.stamps[ISLE]) return; note(S, i, 'ひみつの島に寄り道', '「島が見えたぞ！」船が、ひみつの島に立ちよりました。', { tone: 'odd', art: 'isle' }); hop(S, i, ISLE); stamp(S, i, ISLE); pay(S, i, amt(S, 6, 14), 'gift'); }],
+  [3, (S, i, p) => { if (calm(p)) return; note(S, i, '船のおみやげ屋さん', '限定グッズに目がくらんで、つい買いすぎました。', { tone: 'bad' }); pay(S, i, -amt(S, 4, 10), 'red'); }],
+  [2, (S, i, p) => { if (calm(p)) return; note(S, i, 'ぼうしが飛んだ！', 'デッキの強い風で、ぼうしが海へ。買い直しです。', { tone: 'bad' }); if (!guard(S, i)) pay(S, i, -amt(S, 2, 6), 'red'); }],
 ];
 function mystery(S, i, n) {
   const p = S.seats[i]; S.out.push({ e: 'mystery', s: i });
@@ -406,7 +435,7 @@ function closing(S) {
   const rows = [0, 1, 2, 3].map(i => ({ s: i, inc: Math.floor(income(S, i) * eco * (S.seats[i].boost ? 1.5 : 1)), boost: S.seats[i].boost, aw: [] }));
   const top = (f, min) => { const v = [0, 1, 2, 3].map(f), mx = Math.max(...v); return mx >= min ? [0, 1, 2, 3].filter(i => v[i] === mx) : []; };
   const AW = [['ふくい名人', i => FUKUI.every(st => stations[st].props.some(q => S.owner[q] === i)) ? 1 : 0, 1, 20000], ['グルメ王', i => count(S, i, 'f'), 5, 3000], ['音楽プロデューサー', i => count(S, i, 'm'), 3, 4000], ['夢の国の王さま', i => count(S, i, 'd'), 3, 4000], ['ホテル王', i => count(S, i, 't'), 5, 3000],
-    ['独占王', i => stations.reduce((a, s) => a + (mono(S, s.id) === i ? 1 : 0), 0), 2, 5000], ['旅の達人', i => S.seats[i].nst, 8, 3000], ['到着王', i => S.seats[i].stat.yd, 2, 3000]];
+    ['独占王', i => stations.reduce((a, s) => a + (mono(S, s.id) === i ? 1 : 0), 0), 2, 5000], ['旅の達人', i => S.seats[i].nst, 8, 3000], ['クルーズの達人', i => S.seats[i].sail, 3, 3000], ['到着王', i => S.seats[i].stat.yd, 2, 3000]];
   for (const [name, f, min, v] of AW) for (const i of top(f, min)) rows[i].aw.push([name, round(v * y)]);
   for (const r of rows) { const p = S.seats[r.s]; r.sum = r.inc + r.aw.reduce((a, x) => a + x[1], 0); p.money += r.sum; p.ok = false; p.boost = false; p.stat.yd = 0; }
   for (const r of rows) r.total = assets(S, r.s);
@@ -641,5 +670,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);
