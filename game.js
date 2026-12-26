@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 14, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const sameRule = v => v === VER || (VER === 14 && v === 13);   // 版14は待ち時間を変えただけで、旅の決まりは版13と同じ。版13の「つづき」と部屋も開ける（次に版を上げると自動で外れる）
+const VER = 15, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const sameRule = v => v === VER || (VER === 15 && (v === 13 || v === 14));   // 版14・15は待ち時間と画面の守りを変えただけで、旅の決まりは版13と同じ。版13・14の「つづき」と部屋も開ける（次に版を上げると自動で外れる）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -696,5 +696,33 @@ const redraw = () => { key = ''; lobbyKey = ''; }; if (document.fonts && documen
 { const m = location.hash.match(/[#&]r=(\d{4})/); if (m) { history.replaceState(null, '', location.pathname + location.search); hashRoom = m[1]; if (P.name && API) enter($('jGo'), m[1]); else $('msg').textContent = `なまえとキャラを決めて「部屋にはいる」を押してください（番号 ${m[1]}）`; } }
 // 新しい版が出ていたら知らせる（古い画面のまま遊ぶと、みんなと進み方がずれるため）
 fetch('ver.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { if (+t > VER) { const b = $('newver'); b.style.display = ''; b.addEventListener('click', () => location.reload()); } }).catch(() => {});
+// 画面が大きくなったまま戻らない時の守り。iPhone の Safari は「拡大しない」の指定を無視でき、いちど拡大すると読み直しても倍率が残る（別の宛先として開き直すと戻る）
+// 大きさは「枠の幅 ÷ 見えている幅」で見る（Safari の「文字を大きく」は枠ごと変わるので、ここには出ない）
+{
+  const vv = window.visualViewport, root = document.documentElement, zoomOf = () => vv && vv.width ? root.clientWidth / vv.width : 1, isBig = () => zoomOf() > 1.04;
+  const free = DEV && /[?&]zoomok\b/.test(location.search);   // 手元の確認：わざと拡大できるようにして、戻り方を見る
+  if (free) root.style.touchAction = document.body.style.touchAction = 'auto';
+  // 1. つまんで拡大する動きを止める（大きくなってしまった後は、つまんで戻せるように通す）
+  for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => { if (!free && !isBig()) e.preventDefault(); }, { passive: false });
+  document.addEventListener('touchmove', e => { if (!free && e.cancelable && e.touches.length > 1 && !isBig()) e.preventDefault(); }, { passive: false });
+  // 2. 大きくなっていたら、開き直して戻す。旅の途中なら、戻った後で同じ旅を開く
+  const mem = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* 覚えられない端末でも進む */ } return null; };
+  const fix = () => { mem('aosu_back', link.local ? (link.log.some(e => e[0] === 'S') ? 'solo' : '') : link.r || ''); const q = new URLSearchParams(location.search); q.set('z', Date.now() % 100000); location.replace(location.pathname + '?' + q + location.hash); };
+  // 自動で戻すのは1分に2回まで（うまく戻らない端末で、開き直しを繰り返さないため。覚えられない端末では自動にしない）
+  const tried = () => { try { const a = (sessionStorage.getItem('aosu_zoom') || '').split(',').filter(t => t && Date.now() - t < 60000); if (a.length >= 2) return true; a.push(Date.now()); sessionStorage.setItem('aosu_zoom', a.join(',')); return false; } catch (e) { return true; } };
+  $('bigFix').addEventListener('click', fix);
+  let timer = 0;
+  const check = () => {
+    const big = isBig(), bar = $('bigbar'); root.classList.toggle('bigview', big); bar.classList.toggle('on', big); clearTimeout(timer); if (!big) return;
+    bar.style.transform = `translate(${vv.offsetLeft}px,${vv.offsetTop}px) scale(${1 / zoomOf()})`;
+    // 題名の画面は、失う物がないので自動で戻す（なまえを打っている間は待つ）
+    timer = setTimeout(() => { if (isBig() && screen === 'title' && document.activeElement !== $('name') && !tried()) fix(); }, 700);
+  };
+  if (vv) { vv.addEventListener('resize', check); vv.addEventListener('scroll', check); $('name').addEventListener('blur', check); check(); }
+  // 開き直した後：宛先の印を消し、旅の途中だったら同じ旅を開く
+  if (/[?&]z=\d/.test(location.search)) { const q = new URLSearchParams(location.search); q.delete('z'); const s = q.toString(); history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash); }
+  const back = mem('aosu_back'); mem('aosu_back', null);
+  if (back === 'solo') { const q = load(SOLO, null); if (q && sameRule(q.v)) solo(q.log); } else if (back && P.name && API) enter($('jGo'), back);
+}
 if (DEV) window.__game = { look: (x, y, z) => { manual = { x, y, z: z || baseZ() }; camMode = 'manual'; key = ''; }, kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); }, drain: () => { let n = 0; while (cur || steps.length) { let c = cur; if (!c) { c = steps.shift(); c.t0 = now(); c.d = 0; if (c.start) c.start(); } cur = null; if (c.update) c.update(1); if (c.end) c.end(); n++; } syncV(); key = ''; return n; }, views: { shopView, handView, owned, stationView, stampView, settleView, fin, askView, menu, help } };
 })();
