@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 15, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const sameRule = v => v === VER || (VER === 15 && (v === 13 || v === 14));   // 版14・15は待ち時間と画面の守りを変えただけで、旅の決まりは版13と同じ。版13・14の「つづき」と部屋も開ける（次に版を上げると自動で外れる）
+const VER = 16, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const sameRule = v => v === VER || (VER === 16 && v >= 13 && v <= 15);   // 版14〜16は待ち時間と画面の守りを変えただけで、旅の決まりは版13と同じ。版13〜15の「つづき」と部屋も開ける（次に版を上げると自動で外れる）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -707,7 +707,7 @@ fetch('ver.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text(
   document.addEventListener('touchmove', e => { if (!free && e.cancelable && e.touches.length > 1 && !isBig()) e.preventDefault(); }, { passive: false });
   // 2. 大きくなっていたら、開き直して戻す。旅の途中なら、戻った後で同じ旅を開く
   const mem = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* 覚えられない端末でも進む */ } return null; };
-  const fix = () => { mem('aosu_back', link.local ? (link.log.some(e => e[0] === 'S') ? 'solo' : '') : link.r || ''); const q = new URLSearchParams(location.search); q.set('z', Date.now() % 100000); location.replace(location.pathname + '?' + q + location.hash); };
+  const fix = () => { mem('aosu_back', link.local ? (link.log.some(e => e[0] === 'S') ? 'solo' : $('jGo').disabled ? hashRoom : '') : link.r || ''); const q = new URLSearchParams(location.search); q.set('z', Date.now() % 100000); location.replace(location.pathname + '?' + q + location.hash); };
   // 自動で戻すのは1分に2回まで（うまく戻らない端末で、開き直しを繰り返さないため。覚えられない端末では自動にしない）
   const tried = () => { try { const a = (sessionStorage.getItem('aosu_zoom') || '').split(',').filter(t => t && Date.now() - t < 60000); if (a.length >= 2) return true; a.push(Date.now()); sessionStorage.setItem('aosu_zoom', a.join(',')); return false; } catch (e) { return true; } };
   $('bigFix').addEventListener('click', fix);
@@ -715,8 +715,8 @@ fetch('ver.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text(
   const check = () => {
     const big = isBig(), bar = $('bigbar'); root.classList.toggle('bigview', big); bar.classList.toggle('on', big); clearTimeout(timer); if (!big) return;
     bar.style.transform = `translate(${vv.offsetLeft}px,${vv.offsetTop}px) scale(${1 / zoomOf()})`;
-    // 題名の画面は、失う物がないので自動で戻す（なまえを打っている間は待つ）
-    timer = setTimeout(() => { if (isBig() && screen === 'title' && document.activeElement !== $('name') && !tried()) fix(); }, 700);
+    // 題名の画面は、失う物がないので自動で戻す（なまえを打っている間と、部屋をつくる・部屋に入る途中は待つ）
+    timer = setTimeout(() => { if (isBig() && screen === 'title' && document.activeElement !== $('name') && !$('jGo').disabled && !$('bNew').disabled && !tried()) fix(); }, 700);
   };
   if (vv) { vv.addEventListener('resize', check); vv.addEventListener('scroll', check); $('name').addEventListener('blur', check); check(); }
   // 開き直した後：宛先の印を消し、旅の途中だったら同じ旅を開く
