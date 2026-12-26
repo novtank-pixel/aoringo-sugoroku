@@ -107,6 +107,7 @@ const count = (S, i, cat) => props.reduce((a, p) => a + (S.owner[p.id] === i && 
 function price(S, i, id) { const p = S.seats[i], b = props[id].price; if (p.free && b <= 100000) return 0; return Math.floor(b * (S.eco < 0 ? 0.8 : 1) * (p.half ? 0.5 : 1)); }
 const upCost = (S, i, id) => S.seats[i].reform ? 0 : Math.floor(props[id].price * 0.5 * (S.eco < 0 ? 0.8 : 1));
 const cardPrice = (S, i, c) => Math.floor(CARDS[c].price * (S.seats[i].char === 2 ? 0.5 : 1));
+const cardSell = c => CARDS[c] ? Math.floor(CARDS[c].price * 0.5) : 0;   // カード売り場で売る時の値段＝もとの値段の半額（0＝店に並ばないカードで、売れない）
 const fare = (S, k) => round((k === 'air' ? 1500 : 500) * yf(S));
 // カード売り場にならぶカード（駅と年ごとに決まる。大きな町は品ぞろえが多い）
 function shopCards(S, at) {
@@ -563,6 +564,7 @@ function apply(S, ev) {
     if (k === 'b') { if (!pr || pr.st !== p.at || S.owner[x] !== -1) return false; const cost = price(S, i, x); if (p.money < cost) return false; p.money -= cost; if (p.free && pr.price <= 100000) p.free = false; else if (p.half) p.half = false; S.owner[x] = i; S.q++; S.out.push({ e: 'buy', s: i, id: x, cost, mono: mono(S, p.at) === i }); return true; }
     if (k === 'u') { if (!pr || pr.st !== p.at || S.owner[x] !== i || S.lv[x] >= 2) return false; const cost = upCost(S, i, x); if (p.money < cost) return false; p.money -= cost; p.reform = false; S.lv[x]++; p.stat.up++; S.q++; S.out.push({ e: 'up', s: i, id: x, cost, lv: S.lv[x] }); return true; }
     if (k === 'B') { const c = CARDS[x]; if (!c || !shopCards(S, p.at).includes(x)) return false; const cost = cardPrice(S, i, x); if (p.money < cost || p.cards.length >= handMax(p)) return false; p.money -= cost; p.cards.push(x); S.q++; S.out.push({ e: 'bought', s: i, card: x, cost }); return true; }
+    if (k === 's') { const at = p.cards.indexOf(x), gain = cardSell(x); if (!nodes[p.at].shop || at < 0 || !gain) return false; p.cards.splice(at, 1); p.money += gain; S.q++; S.out.push({ e: 'sold', s: i, card: x, gain }); return true; }   // 売るのは人だけ（コンピューターの考えは変えない＝前の版の旅も、同じように流し直せる）
     if (k === 'e') { S.q++; endTurn(S); return true; }
     return false;
   }
@@ -670,5 +672,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);

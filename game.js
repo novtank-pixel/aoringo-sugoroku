@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 19, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const RULE = 18, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）
+const VER = 20, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const RULE = 18, SELL = 20, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -236,6 +236,7 @@ function show() {
     else if (o.e === 'forced') banStep({ title: 'お金がたりない！', text: `${who}さんは、物件${o.ids.length}つを半額で手放しました。\n${o.ids.slice(0, 4).map(pn).join('、')}${o.ids.length > 4 ? ' など' : ''}`, color: '#ff4d62', char: ch(o.s), mv: 'cry' }, 2600, snd.minus);
     else if (o.e === 'buy') { const q = M.props[o.id]; step({ dur: mine(o.s) ? 0 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${who}さんが「${q.name}」を買いました`); key = ''; } }); if (o.mono) banStep({ title: `${sn(q.st)}を独占！`, text: `${who}さんの収益が、この駅は2倍になります。`, char: ch(o.s), mv: 'cheer' }, 2400, snd.mono); }
     else if (o.e === 'bought') step({ dur: mine(o.s) ? 0 : 650, start: () => { V.money[o.s] -= o.cost; snd.buy(); toast(`${who}さんが カードを買いました`); key = ''; } });
+    else if (o.e === 'sold') step({ dur: mine(o.s) ? 0 : 650, start: () => { V.money[o.s] += o.gain; snd.buy(); toast(`${who}さんが「${E.CARDS[o.card].name}」を ${fmt(o.gain)}で売りました`); key = ''; } });
     else if (o.e === 'shop') step({ dur: mine(o.s) ? 100 : 500, start: () => { nearby(o.s); shopHidden = false; } });
     else if (o.e === 'away') toast(who + 'さんは「おまかせ」中です');
     else if (o.e === 'back') toast(who + 'さんがもどりました');
@@ -316,7 +317,7 @@ function camera(dt) {
   const k = 1 - Math.exp(-dt * 7); cam.x = mix(cam.x, to.x, k); cam.y = mix(cam.y, to.y, k); cam.z = mix(cam.z, to.z, k);
 }
 
-// ---------- さいころの絵 ----------
+// ---------- さいころの絵 ----------  1こだけの時は、目を見ればわかるので数字は出さない（2こ以上の合計と、新幹線の「◯駅まで」だけ出す）
 let dice = null; const PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
 function drawDice() {
   if (!dice) return; const u = clamp((now() - dice.t0) / (quick() ? 350 : 700), 0, 1), n = dice.vals.length, z = Math.min(92 * UI, L.view[2] / (n + 1.2)), y = L.view[1] + L.view[3] * 0.4;
@@ -325,7 +326,7 @@ function drawDice() {
     f.save(); f.translate(x, y - Math.abs(Math.sin(u * Math.PI * 2)) * 40 * (1 - u)); f.rotate((1 - u) * (i % 2 ? -5 : 5)); f.fillStyle = 'rgba(0,0,0,.3)'; DR.rr(f, -z / 2 + 4, -z / 2 + 7, z, z, z * 0.2); f.fill(); const q = f.createLinearGradient(0, -z / 2, 0, z / 2); q.addColorStop(0, '#ffffff'); q.addColorStop(1, dice.shin ? '#d6efff' : '#f1ecdc'); f.fillStyle = q; DR.rr(f, -z / 2, -z / 2, z, z, z * 0.2); f.fill(); f.strokeStyle = dice.shin ? '#3fa9ff' : '#c9c4e6'; f.lineWidth = 3; f.stroke();
     for (const [a, b] of PIPS[face]) { f.fillStyle = face === 1 ? '#e8344f' : '#24307a'; f.beginPath(); f.arc(a * z * 0.26, b * z * 0.26, z * (face === 1 ? 0.13 : 0.085), 0, TAU); f.fill(); } f.restore();
   });
-  if (u >= 1) DR.outlined(f, dice.shin ? `新幹線で ${dice.vals[0]}駅まで！` : n > 1 ? `合わせて ${dice.vals.reduce((a, b) => a + b, 0)}！` : `${dice.vals[0]}！`, L.view[0] + L.view[2] / 2, y + z * 0.95, 30 * UI, dice.shin ? '#8ff0ff' : '#ffe27a');
+  if (u >= 1 && (dice.shin || n > 1)) DR.outlined(f, dice.shin ? `新幹線で ${dice.vals[0]}駅まで！` : `合わせて ${dice.vals.reduce((a, b) => a + b, 0)}！`, L.view[0] + L.view[2] / 2, y + z * 0.95, 30 * UI, dice.shin ? '#8ff0ff' : '#ffe27a');
 }
 
 // ---------- 大きな知らせの札 ----------
@@ -462,6 +463,7 @@ function propRow(pr, right, color, s, seat) {   // seat＝この人が持った�
   const d = el('div', 'item'), lv = s ? s.lv[pr.id] : 0, o = s ? s.owner[pr.id] : -1, who = o >= 0 ? o : seat, yr = s && who != null && who >= 0 ? E.yieldOf(s, who, pr) : Math.floor(pr.price * pr.rate / 100); d.style.setProperty('--c', color || '#5b6bd0');
   const sp = el('span', '', pr.name + stars(lv)); if (s && seat != null && seat >= 0 && pr.who === s.seats[seat].char) sp.append(el('em', 'oshi', '推し 2倍')); sp.append(el('i', '', `${M.CAT[pr.cat]}・収益 ${pr.rate}%（年 ${money(yr)}）`)); d.append(sp, right); return d;
 }
+const canSell = () => link.local || (link.log.find(e => e[0] === 'V') || [])[1] >= SELL;   // みんなで遊ぶ部屋は、売れる版（SELL）から作った部屋だけ（前の版の人がまざっていても、ずれないように）
 function shopView() {
   const s = S(), p = s.seats[me], st = M.nodes[p.at], B = $('shopBox'), top = B.scrollTop, same = $('shop').classList.contains('on'), max = E.handMax(p);
   const tags = [p.free ? 'ただ券' : p.half ? '半額はんこ' : '', p.reform ? 'リフォーム券' : '', s.eco < 0 ? '不景気で2割引' : ''].filter(Boolean);
@@ -480,9 +482,19 @@ function shopView() {
   if (st.shop) {
     const have = new Map(), full = p.cards.length >= max; p.cards.forEach(c => have.set(c, (have.get(c) || 0) + 1));
     B.append(el('h3', '', `カード売り場${p.char === 2 ? '　みにぃは半額！' : ''}`));
-    const mine = el('div', 'mycards'), tip = 'カードの名前をタップすると、効果が見られます', note = el('p', 'c', have.size ? tip : 'まだカードを持っていません'), chips = el('div', 'chips'); mine.append(el('p', 'c ttl', `いま持っているカード（${p.cards.length}/${max}まい）`));
-    for (const [c, n] of have) { const d = E.CARDS[c], k = btn('cardchip', d.name + (n > 1 ? ` ×${n}` : ''), () => { const on = !k.classList.contains('on'); for (const x of chips.children) x.classList.remove('on'); k.classList.toggle('on', on); note.textContent = on ? `${d.name}：${d.desc}` : tip; }); k.setAttribute('aria-label', `${d.name}。${d.desc}`); chips.append(k); }
-    if (have.size) mine.append(chips); mine.append(note); if (full) mine.append(el('p', 'c hot', 'カードがいっぱいです。これ以上は買えません')); B.append(mine);
+    const sell = canSell(), mine = el('div', 'mycards'), tip = sell ? '名前をタップすると、効果が見られます\n半額で売ることもできます' : 'カードの名前をタップすると、効果が見られます', note = el('p', 'c', have.size ? tip : 'まだカードを持っていません'), chips = el('div', 'chips'), deal = el('div', 'row deal');
+    const choose = (c, k) => {                      // カードを選ぶ：効果と「売る」を出す（もう一度押すと、もどす）
+      for (const x of chips.children) x.classList.remove('on'); deal.replaceChildren(); if (c == null) { note.textContent = tip; return; }
+      const d = E.CARDS[c], v = E.cardSell(c); k.classList.add('on'); note.textContent = `${d.name}：${d.desc}`; if (!sell) return;
+      if (!v) { deal.append(el('p', 'c', 'このカードは、売り場では売れません')); return; }
+      const ask = btn('sub sell', `売る（${fmt(v)}）`, () => {   // 売る前に、その場で一度たしかめる
+        note.textContent = `「${d.name}」を ${fmt(v)}で売りますか？`; const yes = btn('main gold', '売る', () => play('s', c)); yes.disabled = true; setTimeout(() => { yes.disabled = false; }, 400);
+        yes.setAttribute('aria-label', `${d.name}を${fmt(v)}で売る`); deal.replaceChildren(btn('sub', 'やめる', () => choose(c, k)), yes);
+      });
+      ask.setAttribute('aria-label', `${d.name}を売る（${fmt(v)}）`); deal.append(ask);
+    }; mine.append(el('p', 'c ttl', `いま持っているカード（${p.cards.length}/${max}まい）`));
+    for (const [c, n] of have) { const d = E.CARDS[c], k = btn('cardchip', d.name + (n > 1 ? ` ×${n}` : ''), () => choose(k.classList.contains('on') ? null : c, k)); k.setAttribute('aria-label', `${d.name}。${d.desc}`); chips.append(k); }
+    if (have.size) mine.append(chips); mine.append(note, deal); if (full) mine.append(el('p', 'c hot', sell ? 'カードがいっぱいです。売ると、また買えます' : 'カードがいっぱいです。これ以上は買えません')); if (!sell && have.size) mine.append(el('p', 'c', 'この部屋は前の版で作ったので、カードは売れません')); B.append(mine);
     const cl = el('div', 'two');
     for (const c of E.shopCards(s, p.at)) { const d = E.CARDS[c], cost = E.cardPrice(s, me, c), it = el('div', 'item'); it.style.setProperty('--c', '#ffc93c'); const sp = el('span', '', d.name); if (have.has(c)) sp.append(el('em', 'oshi have', `${have.get(c)}まい持っている`)); sp.append(el('i', '', d.desc)); const b = btn('main gold', money(cost), () => play('B', c)); b.disabled = p.money < cost || full; b.setAttribute('aria-label', `${d.name}を${fmt(cost)}で買う`); it.append(sp, b); cl.append(it); }
     B.append(cl);
