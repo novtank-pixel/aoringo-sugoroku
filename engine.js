@@ -15,14 +15,16 @@ const luck = (S, tag) => hash(S.seed + '/' + S.q + '/' + tag) / 4294967296;   //
 
 // ---------- カード ----------  price＝値段（万円・0は店に並ばない）  w＝出やすさ  t＝めずらしさ（1〜3）
 // foe＝相手をえらぶ  num＝1〜6をえらぶ  hand＝自分のカードをえらぶ  keep＝持っているだけで効く
+// gone＝決まりの版がこの番号からの旅では、もう出ない（引かない・店に並ばない）。表から消すと番号がずれて、保存してある旅が流し直せなくなるので、行は残す
+// w2＝[版, 出やすさ]：決まりの版がその番号からの旅では、出やすさをこの数にする（前の版で始めた旅は、もとの w のまま）
 const CARDS = [
   { key: 'two', name: '二倍汽笛', desc: 'さいころを2こ振る', price: 2000, w: 14, t: 1 },
   { key: 'three', name: '三倍汽笛', desc: 'さいころを3こ振る', price: 6000, w: 7, t: 2 },
-  { key: 'five', name: '特大汽笛', desc: 'さいころを5こ振る', price: 15000, w: 2, t: 3 },
+  { key: 'five', name: '特大汽笛', desc: 'さいころを5こ振る', price: 15000, w: 2, t: 3, w2: [21, 5] },   // めったに出なかったので、版21から出やすくした
   { key: 'just', name: 'ぴったり切符', desc: '1〜6の好きな数だけ進む', price: 3000, w: 9, t: 1, num: true },
   { key: 'balloon', name: '追い風気球', desc: '目的地の近くの駅まで飛んでいく', price: 8000, w: 4, t: 2 },
   { key: 'home', name: 'ふるさと切符', desc: '福井駅まで、ひとっとび', price: 1500, w: 4, t: 1 },
-  { key: 'gate', name: 'どこでも改札', desc: '好きな駅へ、ひとっとび', price: 20000, w: 1.5, t: 3 },
+  { key: 'gate', name: 'どこでも改札', desc: '好きな駅へ、ひとっとび', price: 20000, w: 1.5, t: 3, gone: 21 },   // 目的地へ行く手段になってしまうので、なくした
   { key: 'sky', name: '空の旅パス', desc: '好きな空港へ、ただで飛ぶ', price: 4000, w: 5, t: 1 },
   { key: 'rocket', name: 'ロケット花火', desc: 'どこかの駅へ飛んでいく（行き先はおたのしみ）', price: 1000, w: 4, t: 1 },
   { key: 'dream', name: '夢の国チケット', desc: '夢の国ゲートへ、魔法でひとっとび', price: 5000, w: 4, t: 2 },
@@ -73,7 +75,7 @@ const sprint = S => S.year === S.cfg.years && S.mi >= 9;   // 最後の年の1�
 
 // ---------- 旅の始まり ----------  people = [{id, name, char}]（1〜4人）。足りない席は、だれも選んでいないキャラのコンピューター
 function start(seed, people, cfg) {
-  const S = { seed: String(seed), rc: 0, cfg: { years: cfg.years, level: cfg.level }, year: 1, mi: 0, turn: 0, q: 1, phase: 'turn', out: [], log: [], dest: -1, bonus: 0, tanuki: -1, tanAge: 0, fairy: -1, fairyLeft: 0, owner: new Array(props.length).fill(-1), lv: new Array(props.length).fill(0), opts: null, dice: null, fly: null, ask: null, eco: 0, ecoLeft: 0, fest: null, traps: {}, hist: [], arrivals: new Array(stations.length).fill(0) };
+  const S = { seed: String(seed), rc: 0, cfg: { years: cfg.years, level: cfg.level, v: cfg.v | 0 }, year: 1, mi: 0, turn: 0, q: 1, phase: 'turn', out: [], log: [], dest: -1, bonus: 0, tanuki: -1, tanAge: 0, fairy: -1, fairyLeft: 0, owner: new Array(props.length).fill(-1), lv: new Array(props.length).fill(0), opts: null, dice: null, fly: null, ask: null, eco: 0, ecoLeft: 0, fest: null, traps: {}, hist: [], arrivals: new Array(stations.length).fill(0) };
   const used = new Set(people.map(p => p.char)), free = [0, 1, 2, 3, 4, 5, 6].filter(c => !used.has(c));
   for (let i = free.length - 1; i > 0; i--) { const j = ri(S, 0, i); [free[i], free[j]] = [free[j], free[i]]; }
   S.seats = people.slice(0, 4).map(p => ({ id: p.id, name: p.name, char: p.char, cpu: false, away: false }));
@@ -112,7 +114,7 @@ const fare = (S, k) => round((k === 'air' ? 1500 : 500) * yf(S));
 // カード売り場にならぶカード（駅と年ごとに決まる。大きな町は品ぞろえが多い）
 function shopCards(S, at) {
   const st = nodes[at]; if (!st || !st.shop) return [];
-  return CARDS.map((c, i) => i).filter(i => CARDS[i].price > 0).map(i => [hash(st.name + '/' + S.year + '/' + CARDS[i].key) / 4294967296 / (CARDS[i].w + 2), i]).sort((a, b) => a[0] - b[0]).slice(0, st.props.length >= 12 ? 10 : 7).map(x => x[1]).sort((a, b) => CARDS[a].price - CARDS[b].price || a - b);
+  return CARDS.map((c, i) => i).filter(i => CARDS[i].price > 0 && live(S, i)).map(i => [hash(st.name + '/' + S.year + '/' + CARDS[i].key) / 4294967296 / (wOf(S, i) + 2), i]).sort((a, b) => a[0] - b[0]).slice(0, st.props.length >= 12 ? 10 : 7).map(x => x[1]).sort((a, b) => CARDS[a].price - CARDS[b].price || a - b);
 }
 // お金がたりなくなったら、安い物件から半分の値段で手放す
 function settleDebt(S, i) {
@@ -128,7 +130,9 @@ function gain(S, i, card) {
   const p = S.seats[i]; if (p.cards.length >= handMax(p)) { S.out.push({ e: 'full', s: i, card }); pay(S, i, round(1000 * yf(S)), 'full'); return; }
   p.cards.push(card); S.out.push({ e: 'card', s: i, card });
 }
-function drawCard(S) { return CARDS.indexOf(pickW(S, CARDS.map(c => [c.w, c]))[1]); }
+const live = (S, c) => !(CARDS[c].gone && S.cfg.v >= CARDS[c].gone);   // この旅で、まだ出るカードか（cfg.v＝旅の決まりの版。前の版で始めた旅は、その版のまま）
+const wOf = (S, i) => { const c = CARDS[i]; return !live(S, i) ? 0 : c.w2 && S.cfg.v >= c.w2[0] ? c.w2[1] : c.w; };   // この旅での出やすさ
+function drawCard(S) { return CARDS.indexOf(pickW(S, CARDS.map((c, i) => [wOf(S, i), c]))[1]); }
 const note = (S, i, title, text, o) => S.out.push(Object.assign({ e: 'note', s: i, title, text }, o));
 function lvUp(S, i) {                                // 持っている物件のどれか1つが、1だん大きくなる
   const l = props.filter(x => S.owner[x.id] === i && S.lv[x.id] < 2); if (!l.length) return -1; const x = pickR(S, l); S.lv[x.id]++; S.out.push({ e: 'lv', s: i, id: x.id, lv: S.lv[x.id] }); return x.id;
@@ -539,6 +543,14 @@ function happen(S, m) {
   for (let k = 0; k < 8; k++) if (pickR(S, list)()) return;   // 条件が合わない出来事を引いたら、引き直す（8回まで）
 }
 
+// ---------- 旅のとちゅうで、決まりの版を上げる ----------
+// ひとり旅のつづきを新しい版で開いた時に使う。もう出ないカードは、手持ちから売り値で引き取る
+function upgrade(S, v) {
+  if (!S || !Number.isInteger(v) || v <= S.cfg.v) return false; S.cfg.v = v; if (S.phase === 'over') return true;
+  S.seats.forEach((p, i) => { for (let k = p.cards.length - 1; k >= 0; k--) { const c = p.cards[k]; if (live(S, c)) continue; const gain = cardSell(c); p.cards.splice(k, 1); p.money += gain; S.out.push({ e: 'gone', s: i, card: c, gain }); } });
+  return true;
+}
+
 // ---------- 出来事を1つ入れる ----------
 function apply(S, ev) {
   if (!S || S.phase === 'over' || !Array.isArray(ev)) return false;
@@ -672,5 +684,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, upgrade, live, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);

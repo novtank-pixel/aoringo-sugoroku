@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 20, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const RULE = 18, SELL = 20, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）
+const VER = 21, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const RULE = 18, SELL = 20, UP = 21, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -173,10 +173,17 @@ function voyageStep(seat, to, first, from) {   // first＝メニューから。�
     end: () => { AOVOYAGE.stop(); special = null; } };
   if (first) steps.unshift(st); else step(st);
 }
+// 目的地に着いた時は、駅スタンプ（とそのごほうび）より先に、到着のお祝いを見せる。見せる順番を入れかえるだけで、旅の計算は変えない
+function arriveFirst(out) {
+  const a = out.findIndex(o => o.e === 'arrive'); if (a < 1) return out; const who = out[a].s, mid = o => o.s === who && (o.e === 'rally' || o.e === 'region' || o.e === 'card' || o.e === 'full' || (o.e === 'money' && (o.why === 'rally' || o.why === 'full')));
+  let b = a - 1; while (b >= 0 && mid(out[b])) b--; if (b < 0 || out[b].e !== 'stamp' || out[b].s !== who) return out;   // b＝スタンプを押した所。そこから到着の前までが、スタンプのかたまり
+  let c = a + 1; while (c < out.length && out[c].e === 'money' && out[c].why === 'dest' && out[c].s === who) c++;          // 到着と、その賞金
+  return [...out.slice(0, b), ...out.slice(a, c), ...out.slice(b, a), ...out.slice(c)];
+}
 // 起きたことを、順番に絵と音にする
 function show() {
   const s = S(); if (!s) return; me = mySeat(); const mine = i => i >= 0 && i === me && !s.seats[i].away, ch = i => s.seats[i].char, pn = id => M.props[id].name, sn = id => M.nodes[id].name;
-  for (const o of s.out) {
+  for (const o of arriveFirst(s.out)) {
     const c = o.s != null ? CAST[ch(o.s)] : null, who = o.s != null ? label(o.s) : ''; tapWait = mine(o.s) || mine(o.to) || (o.e === 'takeover' && mine(o.from)) ? 2 : o.s == null || o.e === 'arrive' || o.e === 'tanuki' ? 1 : 0;
     if (o.e === 'begin') banStep({ title: '出発進行！', text: `${s.cfg.years}年の旅がはじまります。\nみんな、福井駅からスタートです。`, char: ch(0), mv: 'wave' }, 2600, () => { snd.whistle(); });
     else if (o.e === 'month') { const m = o.m, y = o.year, sea = WORDS.season[m]; step({ dur: m === 4 || sea ? 1600 : 700, tap: m === 4 || sea ? 1 : 0, start: () => { V.mi = (m + 8) % 12; V.year = y; if (m === 4) banner({ title: `${y}年目のはじまり`, text: y === s.cfg.years ? 'いよいよ最後の1年です！' : '4月です。今年も旅に出よう。', color: '#b8f27a' }); else if (sea) banner({ title: sea[0], text: sea[1], color: sea[2] }); else toast(`${m}月になりました`); }, end: () => banner(null) }); }
@@ -189,6 +196,7 @@ function show() {
     else if (o.e === 'swap') step({ move: true, dur: 1300, start: () => { nearby(o.s); snd.fly(); for (const i of [o.s, o.to]) V.tok[i].from = { x: V.tok[i].x, y: V.tok[i].y }; }, update: u => { for (const [i, j] of [[o.s, o.to], [o.to, o.s]]) { const q = V.tok[i], b = V.tok[j].from; q.x = mix(q.from.x, b.x, u); q.y = mix(q.from.y, b.y, u); q.lift = Math.sin(u * Math.PI) * 90; } }, end: () => { for (const i of [o.s, o.to]) V.tok[i].lift = 0; } });
     else if (o.e === 'money') { const why = o.why, v = o.v; if (!v) continue; step({ dur: why === 'blue' || why === 'red' ? (mine(o.s) ? 350 : 900) : why === 'give' || why === 'news' ? 140 : 450, start: () => { V.money[o.s] += v; floatAt(o.s, (v >= 0 ? '+' : '') + money(v), v >= 0 ? '#8ff0ff' : '#ff9db4'); if (['blue', 'mallet', 'gift', 'hat', 'rally', 'lot'].includes(why)) { if (v >= 10000) snd.bigplus(); else if (v > 0) snd.plus(); else snd.minus(); } else if (why === 'red') snd.minus(); else if (why === 'fare') { snd.buy(); toast(`運賃 ${fmt(-v)} をはらいました`); } if (why === 'full') toast('カードが持ちきれないので、お金になりました'); key = ''; } }); if (mine(o.s) && (why === 'blue' || why === 'red')) banStep(v >= 0 ? { title: '青マス！', text: `${fmt(v)} もらいました。`, char: ch(o.s), mv: 'cheer', color: '#6fc8ff' } : { title: '赤マス…', text: `${fmt(-v)} はらいました。`, char: ch(o.s), mv: 'cry', color: '#ff8fa8' }, 1300); }
     else if (o.e === 'blue' || o.e === 'red' || o.e === 'full' || o.e === 'ask') continue;
+    else if (o.e === 'gone') banStep({ title: `「${E.CARDS[o.card].name}」は なくなりました`, text: `このカードは、ゲームからなくなりました。\n${who}さんには、かわりに ${fmt(o.gain)}が入ります。`, color: '#8fd3ff' }, 2600, () => { V.money[o.s] += o.gain; snd.news(); });
     else if (o.e === 'card') { const d = E.CARDS[o.card]; if (mine(o.s)) banStep({ title: `「${d.name}」を手に入れた`, text: d.desc, color: '#ffc93c', card: true }, 2000, snd.card); else step({ dur: 800, start: () => { toast(`${who}さんは カードを手に入れた`); snd.card(); } }); }
     else if (o.e === 'use') { const d = E.CARDS[o.card]; banStep({ title: `${who}さんの「${d.name}」`, text: o.to >= 0 ? `相手：${label(o.to)}さん` : d.desc, color: '#ffc93c', char: ch(o.s), mv: 'point' }, 1700, () => { nearby(o.s); snd.card(); }); }
     else if (o.e === 'wiped') banStep({ title: '帳消しスタンプが効いた！', text: `${who}さんの借金 ${fmt(o.v)} が、0になりました。`, art: 'stamp', color: '#b8f27a' }, 2000, () => { nearby(o.s); snd.stamp(); snd.good(); });
@@ -630,7 +638,7 @@ function leave() {
   link.stop(); link.r = ''; reset(); if (lock) lock.release().catch(() => {}); $('net').classList.remove('on'); go('title'); if (kept) toast(`「保存${kept}」に保存しました`);
 }
 // n＝保存場所。省くと、いまの旅と同じ場所（終わった旅の「もう一回」）
-function solo(log, n) { reset(); slot = n || slot || 1; link.practice(newId() + newId(), log); if (!log) { link.send(['V', VER]); link.send(['O', P.years, P.level]); joinMe(); go('lobby'); } else { rebuild(); if (S()) begin(); else go('lobby'); } }
+function solo(log, n) { reset(); slot = n || slot || 1; link.practice(newId() + newId(), log); if (!log) { link.send(['V', VER]); link.send(['O', P.years, P.level]); joinMe(); go('lobby'); } else { rebuild(); if (room.ver < UP) link.send(['U', UP]); if (S()) begin(); else go('lobby'); } }
 const soloText = i => i ? `${i.years}年の旅　${i.y}年目 ${MONTHS[i.m]}月` : '旅のとちゅう', soloWhen = at => { const d = new Date(at); return `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 // 保存場所をえらぶ窓：つづきから遊ぶ・空いている場所で新しく始める・いらない旅を消す
 function soloWin() {
@@ -754,7 +762,7 @@ let lt = now(); function frame() {
   if (AOVOYAGE.playing) return;
   g.setTransform(D, 0, 0, D, 0, 0); f.setTransform(D, 0, 0, D, 0, 0); f.clearRect(0, 0, W, H);
   const playing = screen === 'game' && S();
-  DR.map(g, cam, W, H, playing ? S() : null, playing ? V : { cx: V.cx, cy: V.cy, tok: [], floats: [], dest: -1, opts: null, path: null, mi: TITLE_MI, calm }, t);
+  V.mine = me; DR.map(g, cam, W, H, playing ? S() : null, playing ? V : { cx: V.cx, cy: V.cy, tok: [], floats: [], dest: -1, opts: null, path: null, mi: TITLE_MI, calm }, t);
   if (screen !== 'game') { g.fillStyle = 'rgba(9,12,44,.5)'; g.fillRect(0, 0, W, H); }
   if (playing) drawDice(); HANABI.step(dt, f, W, H, t, HAI.who, DR.txt); sparks(dt); if (banArt) banArt(t);
   for (const a of avs) if (a.cv.isConnected) a.draw(t); else a.dead = true; avs = avs.filter(a => !a.dead);

@@ -425,6 +425,28 @@ function weather(g, W, H, t, se, calm) {
 }
 const BIG = ['札幌', '仙台', '東京', '名古屋', '大阪', '福井', '広島', '福岡', '那覇', 'お城の広場'];
 // 地図をまるごと描く。cam＝{x,y,z}（画面のまん中に来る地図の点と、拡大の度合い）
+// 全体図（遠くから見た時）：コマが小さくて見えないので、だれがどこにいるかを、顔つきの丸い札と引き出し線で見せる。
+// top＝false：引き出し線といる場所の点（駅の名前の下に描く）／true：丸い札（名前の上に描く）。札は画面の上でいつも同じ大きさ。近い場所に何人もいる時は、札だけを横にずらして重ならないようにする（線の先が、本当にいる場所）
+function pins(g, cam, W, H, v, t, top) {
+  const al = Math.min(1, (0.3 - cam.z) / 0.06); if (!(al > 0) || !v.tok.length) return;
+  const u = 1 / cam.z, R = 19, GAP = 2 * R + 6, off = cam.x * cam.z - v.cx, offY = cam.y * cam.z - v.cy, up = y => y - 48 >= offY + R + 64;   // 画面の上のはしに近い時は、札を下に出す
+  const L = v.tok.map((p, i) => ({ i, p, ax: p.x, ay: p.y - (p.lift || 0) * 0.3, x: p.x * cam.z, y: p.y * cam.z + (up(p.y * cam.z) ? -48 : 48) }));
+  const D = v.dest >= 0 ? [M.nodes[v.dest].x * cam.z, M.nodes[v.dest].y * cam.z - 7] : null;   // 目的地の旗と名前のまん中
+  for (let n = 0; n < 24; n++) { for (let a = 0; a < L.length; a++) for (let b = a + 1; b < L.length; b++) { const A = L[a], B = L[b], dx = B.x - A.x; if (Math.abs(dx) >= GAP || Math.abs(B.y - A.y) >= GAP) continue; const push = (GAP - Math.abs(dx)) / 2 + 0.01, dir = dx >= 0 ? 1 : -1; A.x -= push * dir; B.x += push * dir; }
+    if (D) for (const q of L) { const dx = q.x - D[0]; if (Math.abs(dx) < R + 24 && Math.abs(q.y - D[1]) < R + 19) q.x = D[0] + (dx >= 0 ? 1 : -1) * (R + 24); }   // 目的地の旗と名前は、かくさない
+  }
+  for (const q of L) q.x = Math.max(off + R + 8, Math.min(off + W - R - 8, q.x));
+  g.globalAlpha = al; g.lineCap = 'round';
+  for (const q of L.slice().sort((a, b) => (a.i === v.mine) - (b.i === v.mine) || a.y - b.y)) {
+    const i = q.i, me = i === v.mine, k = me ? 1.16 : 1, r = R * k * u, cx = q.x * u, cy = q.y * u - (i === v.actor ? Math.abs(Math.sin(t * 4)) * 4 * u : 0);
+    if (!top) { g.strokeStyle = 'rgba(8,14,44,.9)'; g.lineWidth = 6.5 * u; line(g, q.ax, q.ay, cx, cy); g.strokeStyle = COL[i]; g.lineWidth = 3.4 * u; line(g, q.ax, q.ay, cx, cy); g.fillStyle = '#fff'; circ(g, q.ax, q.ay, 5.6 * u); g.fillStyle = COL[i]; circ(g, q.ax, q.ay, 3.8 * u); continue; }
+    g.fillStyle = 'rgba(0,0,0,.35)'; circ(g, cx, cy + 2.5 * u, r + 2.4 * u); g.fillStyle = me ? '#fff36a' : '#fff'; circ(g, cx, cy, r + 2.4 * u); g.fillStyle = COL[i]; circ(g, cx, cy, r); g.fillStyle = '#fffdf0'; circ(g, cx, cy, r - 3.6 * u);
+    g.save(); g.beginPath(); g.arc(cx, cy, r - 3.6 * u, 0, TAU); g.clip(); window.HAI.who(g, q.p.char, cx, cy + 29 * k * u, 0.34 * k * u, 'idle', 0, t + i, v.tanuki === i ? 'worry' : 'n'); g.restore();
+    if (me) { g.fillStyle = 'rgba(8,14,44,.9)'; star(g, cx + r * 0.8, cy - r * 0.8, 10 * u); g.fillStyle = '#fff36a'; star(g, cx + r * 0.8, cy - r * 0.8, 7.4 * u); }
+    if (v.tanuki === i) tanuki(g, cx + r * 1.05, cy + r * 0.55, 0.24 * u, t, false);
+  }
+  g.globalAlpha = 1;
+}
 function map(g, cam, W, H, S, v, t) {
   const m = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3][v.mi || 0], se = SEASON(m);
   sea(g, W, H, se);
@@ -460,6 +482,7 @@ function map(g, cam, W, H, S, v, t) {
     if (v.rest && v.rest[i]) outlined(g, 'Zzz', x + 14 * s, y - 46 * s - Math.sin(t * 2) * 3, 12 * s, '#cfe6ff');
     if (i === v.actor && !p.moving) { const ay = y - 50 * s - Math.abs(Math.sin(t * 5)) * 5; g.fillStyle = COL[i]; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 9 * s, ay - 10 * s); g.lineTo(x + 9 * s, ay - 10 * s); g.lineTo(x, ay); g.closePath(); g.fill(); g.stroke(); }
   }
+  pins(g, cam, W, H, v, t, false);
   // 駅の名前：駅の絵の上に重ねて、大きく描く（コマの後に描くので、人がいても読める。拡大に合わせて、読める大きさにする）
   const fz = Math.max(13 / cam.z, Math.min(21, 18 / cam.z));
   for (const n of M.stations) {
@@ -468,6 +491,7 @@ function map(g, cam, W, H, S, v, t) {
     if (cam.z < 0.62 && !key && (n.fukui || n.dream) && !BIG.includes(n.name)) continue;
     outlined(g, n.name, n.x, n.y + 4, fz, n.id === v.dest ? '#ffb0c8' : n.dream ? '#ffd6f5' : n.fukui ? '#ffe9a0' : '#fff');
   }
+  pins(g, cam, W, H, v, t, true);
   for (const f of v.floats) { const u = (performance.now() - f.t0) / 1400; if (u >= 0 && u < 1) { g.globalAlpha = u > 0.7 ? (1 - u) / 0.3 : 1; outlined(g, f.text, f.x, f.y - 46 * s - u * 40 / cam.z, 19 / cam.z, f.col); g.globalAlpha = 1; } }
   g.restore();
   weather(g, W, H, t, se, v.calm);
