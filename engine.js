@@ -87,13 +87,22 @@ function start(seed, people, cfg) {
   return S;
 }
 const bonusOf = (S, d) => round((2000 + 250 * Math.min(d, 30)) * yf(S) * (sprint(S) ? 2 : 1));
+// 決まりの版が25からの旅では、目的地を日本全国まんべんなく選ぶ（その前の版で始めた旅は、前の選び方のまま）
+//   ① 「いまの駅から何マス以内」の条件はなし。全国の駅ぜんぶが候補（だれかが今いる駅だけは外す）  ② いちど目的地になった駅は、ほとんど選ばない  ③ 地域ごとに、駅の数に見合った回数になるよう、まだ少ない地域を選びやすくする
+// どの端末でも同じ駅になるように、くじの重みは整数だけで計算する（AREA_W＝地域の「足りなさ」を半分きざみで -3〜+3 にした時の重み）
+const DESTX = 25, AREA_N = {}, AREA_W = [3, 5, 9, 16, 27, 47, 81, 140, 243, 421, 729, 1263, 2187]; for (const s of stations) AREA_N[s.area] = (AREA_N[s.area] || 0) + 1;
 function nextDest(S, from) {
-  const d0 = dist(from), far = S.seats.map(p => dist(p.at));
-  let list = stations.filter(s => d0[s.id] >= 7 && d0[s.id] <= 20 && far.every(d => d[s.id] >= 4));
+  const d0 = dist(from), far = S.seats.map(p => dist(p.at)), even = S.cfg.v >= DESTX, log = S.dlog || (S.dlog = []);
+  let list = even ? stations.filter(s => d0[s.id] >= 1 && far.every(d => d[s.id] >= 1)) : stations.filter(s => d0[s.id] >= 7 && d0[s.id] <= 20 && far.every(d => d[s.id] >= 4));
   if (!list.length) list = stations.filter(s => d0[s.id] >= 5 && far.every(d => d[s.id] >= 1));
   if (!list.length) list = stations.filter(s => d0[s.id] >= 3);
-  const bag = []; for (const s of list) { const w = s.fukui || s.dream ? 2 : 1; for (let i = 0; i < w; i++) bag.push(s.id); }
-  const id = pickR(S, bag); S.bonus = bonusOf(S, d0[id]); return id;
+  let id;
+  if (even) {
+    const used = {}, have = {}; for (const x of log) { used[x] = (used[x] || 0) + 1; const a = nodes[x].area; have[a] = (have[a] || 0) + 1; }
+    const recent = log.slice(-8), w = list.map(s => { const gap = Math.max(-6, Math.min(6, Math.round(((log.length + 1) * AREA_N[s.area] / stations.length - (have[s.area] || 0)) * 2))); return (recent.includes(s.id) ? 1 : [100, 6, 1][Math.min(2, used[s.id] || 0)]) * AREA_W[gap + 6]; });
+    let r = Math.floor(rand(S) * w.reduce((a, b) => a + b, 0)), k = 0; while (k < list.length - 1 && (r -= w[k]) >= 0) k++; id = list[k].id;
+  } else { const bag = []; for (const s of list) { const w = s.fukui || s.dream ? 2 : 1; for (let i = 0; i < w; i++) bag.push(s.id); } id = pickR(S, bag); }
+  log.push(id); S.bonus = bonusOf(S, d0[id]); return id;
 }
 function yearGift(S) { S.seats.forEach((p, i) => { if (p.char === 3) { S.out.push({ e: 'note', s: i, title: 'ひろぱのギターリフ', text: '新しい年のはじまりに、二倍汽笛がとどきました。', who: 3, tone: 'good' }); gain(S, i, CI.two); } }); }
 

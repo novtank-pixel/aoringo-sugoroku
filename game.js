@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 24, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const RULE = 18, SELL = 20, UP = 23, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。みんなで遊ぶ部屋は、作った版の決まりのまま）
+const VER = 25, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const RULE = 18, SELL = 20, UP = 25, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -153,7 +153,11 @@ const banStep = (o, dur, before) => step({ dur, tap: tapWait, start: () => { if 
 const TONE = { good: '#8fe06a', bad: '#ff8fa8', odd: '#c79aff' };
 
 // クルーズ船の出航ムービー（絵と音だけ）。その旅で、人がはじめて船に乗りこむ時に1回。メニューからは、いつでも見られる
-let voyageSeen = '';
+let voyageSeen = '', kingSeen = '';
+function kingFresh(s) {   // その旅で、影の大王がはじめて出る時だけ true（紹介と、画面いっぱいの登場を出す）
+  let v = kingSeen; try { v = sessionStorage.getItem('aosu_king') || v; } catch (e) { /* 覚えられなくても進む */ }
+  if (v === s.seed) return false; kingSeen = s.seed; try { sessionStorage.setItem('aosu_king', s.seed); } catch (e) { /* 同上 */ } return true;
+}
 function voyageFresh(s) {
   let v = voyageSeen; try { v = sessionStorage.getItem('aosu_voyage') || v; } catch (e) { /* 覚えられなくても進む */ }
   if (v === s.seed) return false; voyageSeen = s.seed; try { sessionStorage.setItem('aosu_voyage', s.seed); } catch (e) { /* 同上 */ } return true;
@@ -205,7 +209,10 @@ function show() {
     else if (o.e === 'guard') banStep({ title: 'りんごのお守りが光った！', text: `${who}さんは守られました。`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1800, snd.card);
     // 目的地に着いた：花火の夜空の上に、お祝い列車・駅名標・紙吹雪（arrive.js）を重ねる
     else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ move: true, dur: calm ? 3000 : 6400, start: () => { nearby(o.s); cue('star', 9 * (quick() ? 0.5 : 1)); HANABI.start({ level: calm ? 1 : 2, fast: quick(), calm, col: c.col, cast: [], title: '', up: snd.up, bang: snd.bang }); AOARRIVE.start({ name: n.name, who, char: ch(o.s), col: c.col, deep: c.deep, others: s.seats.map(x => x.char).filter((_, i) => i !== o.s), fast: quick(), calm, sfx: { train: snd.train, win: snd.win, pop: snd.pop } }); }, update: () => {}, end: () => { HANABI.stop(); AOARRIVE.stop(); } }); banStep({ title: `${who}さん、${n.name}にとうちゃく！`, text: `${c.name}「${WORDS.arrive[ch(o.s)]}」\n賞金 ${fmt(o.v)}`, char: ch(o.s), mv: 'jump' }, 2800); }
-    else if (o.e === 'tanuki') { const from = o.from; step({ dur: 2600, tap: mine(o.s) ? 2 : 1, start: () => { V.tanuki = o.s; nearby(o.s); banner({ title: `影の大王が ${who}さんに！`, text: (from >= 0 ? 'うつされちゃった！\n' : '目的地からいちばん遠いので…\n') + `${c.name}「${WORDS.tanuki[ch(o.s)]}」`, tanuki: true, color: '#a55cff' }); kingShow(false); snd.tanuki(); }, end: () => banner(null) }); }
+    // 影の大王がついた：その旅ではじめての時だけ、画面いっぱいの登場と紹介を出す。2回目からは、だれについたかの札だけ（笠井さんの希望：毎回の画面いっぱいはなし）
+    else if (o.e === 'tanuki') { const from = o.from;
+      if (kingFresh(s)) step({ dur: 3400, tap: 1, start: () => { nearby(o.s); banner({ tag: 'いたずら者が あらわれた！', title: '影の大王', text: '夜の遊園地から来た、いたずら好きの王さま。\n目的地から いちばん遠い人に ついてきて、\n番のおわりに いたずらをします。', tanuki: true, color: '#a55cff' }); kingShow(false); snd.tanuki(); }, end: () => { banner(null); if (kingOff) kingOff(); } });
+      step({ dur: 2600, tap: mine(o.s) ? 2 : 1, start: () => { V.tanuki = o.s; nearby(o.s); banner({ tag: 'いたずら者', title: `${who}さんに\n影の大王が ついた！`, text: (from >= 0 ? 'うつされちゃった！\n' : '目的地から いちばん遠かったので…\n') + `${c.name}「${WORDS.tanuki[ch(o.s)]}」`, tanuki: true, char: ch(o.s), mv: 'cry', color: '#a55cff' }); snd.tanuki(); }, end: () => banner(null) }); }
     else if (o.e === 'kingHome') banStep({ title: '影の大王は 帰っていった', text: `${who}さん、ほっとひと安心。`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1700, () => { V.tanuki = -1; snd.good(); });
     else if (o.e === 'block') banStep(o.k === 'lantern' ? { title: '影よけランタンが光った！', text: `大王は、${who}さんに近よれません。`, art: 'lantern', color: '#ffd45a' } : { title: '青りんごの精が守ってくれた！', text: `大王を追いはらって、精は帰っていきました。`, art: 'fairy', color: '#b8f27a' }, 2000, () => { nearby(o.s); if (o.k === 'fairy') V.fairy = -1; snd.fairy(); });
     else if (o.e === 'prank') {
@@ -213,7 +220,7 @@ function show() {
       if (o.k === 'gift') { title = '影の大王の 気まぐれ？'; text = `王冠の宝石を1つ、くれました。\n+${fmt(o.v)}`; } else if (o.k === 'big') { title = '大王が 巨大化！'; text = `町の音と光を まるのみ！\n弁償は${who}さん。\n−${fmt(o.v)}`; } else if (o.k === 'card') text = `「${E.CARDS[o.card].name}」を のみこんじゃった！`; else if (o.k === 'sell') text = `「${pn(o.id)}」を勝手に半額で売っちゃった！\n+${fmt(o.v)}`;
       else if (o.k === 'magic') { title = '夢の国の魔法'; text = '魔法の光がまぶしくて、\n大王は いたずらできません。'; art = 'wand'; } else if (o.k === 'blow') { title = '大王の たつまき！'; text = `${who}さんを、${sn(o.to)}駅まで ふきとばした！`; } else if (o.k === 'trap') { title = '大王が 影マスをしかけた！'; text = `目的地のまわりのマス${o.ids.length}つが、影マスに。\nふむと、お金をとられます。`; }
       else if (o.k === 'tax') { title = '大王の 年貢とりたて'; text = `持っているお金の1割を とられた！\n−${fmt(o.v)}`; } else if (o.k === 'lv') text = `「${pn(o.id)}」が、1だん小さくなっちゃった…`; else if (o.k === 'feast') { title = '大王の 大えんかい'; text = `みんなも巻きこまれた！\n${who}さんの払いは −${fmt(o.v)}`; } else text = `${who}さんの名前で、\n${WORDS.waste[o.thing % WORDS.waste.length]}！\n−${fmt(o.v)}`;
-      banStep(art ? { title, text, art, color: '#ffb0ec' } : { title, text, tanuki: o.k === 'big' ? 'big' : true, color: '#a55cff' }, 3000, () => { nearby(o.s); V.big = o.k === 'big'; if (V.big) kingShow(true); if (art) snd.magic(); else if (o.k === 'trap') snd.trap(); else snd.tanuki(); });
+      banStep(art ? { tag: `${who}さんに いたずら…`, title, text, art, color: '#ffb0ec' } : { tag: `${who}さんに いたずら！`, title, text, tanuki: o.k === 'big' ? 'big' : true, char: o.k === 'big' ? null : ch(o.s), mv: o.k === 'gift' ? 'cheer' : 'cry', color: '#a55cff' }, 3000, () => { nearby(o.s); V.big = o.k === 'big'; if (V.big) kingShow(true); if (art) snd.magic(); else if (o.k === 'trap') snd.trap(); else snd.tanuki(); });
     }
     else if (o.e === 'trapHit') banStep({ title: '影マスを ふんだ！', text: `${who}さんは、大王のわなにかかりました。`, tanuki: true, color: '#a55cff' }, 2000, () => { nearby(o.s); snd.trap(); });
     else if (o.e === 'fairy') banStep({ title: '青りんごの精が やってきた！', text: `${who}さんに、3回 おくりものをくれます。\n影の大王も、1回 追いはらってくれます。`, art: 'fairy', color: '#b8f27a' }, 2400, () => { nearby(o.s); V.fairy = o.s; if (V.tanuki === o.s) V.tanuki = -1; snd.fairy(); });
@@ -345,24 +352,44 @@ let banArt = null;
 function banner(o) {
   const B = $('banner'); banArt = null; if (!o) { B.classList.remove('on'); return; }
   B.replaceChildren(); B.classList.remove('on'); B.style.setProperty('--c', o.color || (o.char != null ? CAST[o.char].col : '#ffe27a'));
-  if (o.tanuki || o.char != null || o.card || o.art || o.chest) { const c = el('canvas'), w = 130, h = 104, d = 2; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; B.append(c); const q = c.getContext('2d'), t0 = now(); banArt = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); const u = (now() - t0) / 1000; if (o.tanuki) DR.tanuki(q, w / 2, h - 5, o.tanuki === 'big' ? 0.92 : 0.98, t, o.tanuki === 'big'); else if (o.chest) DR.chest(q, w / 2, h - 34, 1.35, clamp(u * 1.6 - 0.3, 0, 1), o.chest, t); else if (o.card) cardArt(q, w / 2, h / 2, t); else if (o.art && (o.char == null)) DR.art(q, o.art, w / 2, h / 2, 1, t); else HAI.who(q, o.char, w / 2, h - 5, 0.8, o.mv || 'idle', u, t, o.mv === 'cry' ? 'cry' : 'joy'); }; banArt(t0 / 1000); }
-  B.append(el('h2', '', o.title)); if (o.text) B.append(el('p', '', o.text)); if (cur && cur.wait) B.append(el('small', 'tap', 'タップで次へ ▼')); void B.offsetWidth; B.classList.add('on');
+  const duo = !!o.tanuki && o.char != null; if (o.tanuki || o.char != null || o.card || o.art || o.chest) { const c = el('canvas'), w = duo ? 176 : 130, h = 104, d = 2; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; B.append(c); const q = c.getContext('2d'), t0 = now(); banArt = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); const u = (now() - t0) / 1000; if (duo) { DR.tanuki(q, w * 0.3, h - 5, 0.9, t, false); HAI.who(q, o.char, w * 0.74, h - 5, 0.68, o.mv || 'idle', u, t, o.mv === 'cheer' ? 'joy' : o.mv === 'cry' ? 'cry' : 'worry'); } else if (o.tanuki) DR.tanuki(q, w / 2, h - 5, o.tanuki === 'big' ? 0.92 : 0.98, t, o.tanuki === 'big'); else if (o.chest) DR.chest(q, w / 2, h - 34, 1.35, clamp(u * 1.6 - 0.3, 0, 1), o.chest, t); else if (o.card) cardArt(q, w / 2, h / 2, t); else if (o.art && (o.char == null)) DR.art(q, o.art, w / 2, h / 2, 1, t); else HAI.who(q, o.char, w / 2, h - 5, 0.8, o.mv || 'idle', u, t, o.mv === 'cry' ? 'cry' : 'joy'); }; banArt(t0 / 1000); }
+  if (o.tag) B.append(el('em', 'tag', o.tag)); B.append(el('h2', '', o.title)); if (o.text) B.append(el('p', '', o.text)); if (cur && cur.wait) B.append(el('small', 'tap', 'タップで次へ ▼')); void B.offsetWidth; B.classList.add('on');
 }
 // 大王が出る時：画面が暗くなって揺れ、下から大きくせり上がる
+let kingOff = null;   // 出ている大王の大きな絵を、すぐ消す
 function kingShow(big) {
   const c = el('canvas'), W = window.innerWidth, H = window.innerHeight, t0 = now(), dur = 1700, q = c.getContext('2d');
   c.width = W; c.height = H; c.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:99'; document.body.append(c);
   if (!calm && $('game').animate) $('game').animate(Array.from({ length: 14 }, (_, i) => ({ transform: `translate(${i % 2 ? 9 : -9}px,${i % 3 ? -6 : 6}px)` })).concat({ transform: 'none' }), { duration: 900 });
   const tick = setInterval(() => {
-    const p = (now() - t0) / dur; if (p >= 1) { clearInterval(tick); c.remove(); return; }
+    const p = (now() - t0) / dur; if (p >= 1) { clearInterval(tick); c.remove(); kingOff = null; return; }
     const up = calm ? 1 : 1 - Math.pow(1 - Math.min(1, p * 2.2), 3), z = Math.min(W / 90, H / 125) * (big ? 1.15 : 0.95);
     q.clearRect(0, 0, W, H); q.globalAlpha = Math.min(1, p * 6) * Math.min(1, (1 - p) * 4); q.fillStyle = 'rgba(6,2,16,.86)'; q.fillRect(0, 0, W, H); DR.tanuki(q, W / 2, H * 0.5 + 50 * z + (1 - up) * H * 0.5, z, now() / 1000, big);
   }, 33);
+  kingOff = () => { clearInterval(tick); c.remove(); kingOff = null; };
 }
 function cardArt(q, x, y, t) { q.save(); q.translate(x, y); q.rotate(Math.sin(t * 3) * 0.12); const gr = q.createLinearGradient(0, -44, 0, 44); gr.addColorStop(0, '#ffe07a'); gr.addColorStop(1, '#f0a81c'); q.fillStyle = gr; DR.rr(q, -32, -44, 64, 88, 9); q.fill(); q.strokeStyle = '#fff'; q.lineWidth = 4; q.stroke(); q.fillStyle = '#ff6b8b'; q.beginPath(); q.arc(0, 4, 17, 0, TAU); q.fill(); q.strokeStyle = '#7a4a10'; q.lineWidth = 3; q.beginPath(); q.moveTo(0, -12); q.lineTo(4, -24); q.stroke(); q.fillStyle = '#63c24a'; q.beginPath(); q.ellipse(12, -19, 10, 5, -0.4, 0, TAU); q.fill(); q.fillStyle = '#fff'; DR.star(q, -20 + Math.sin(t * 4) * 2, -30, 4, t); DR.star(q, 22, 30 + Math.cos(t * 4) * 2, 3, -t); q.restore(); }
 $('banner').addEventListener('click', () => { if (skipStep()) snd.tap(); });
 document.addEventListener('click', e => { if (cur && cur.wait && e.target.closest && e.target.closest('#shop')) { e.stopPropagation(); e.preventDefault(); if (skipStep()) snd.tap(); } }, true);   // 窓の上に「タップで次へ」の札が出ている間は、窓のどこを押しても札が進む
-let toastT = 0; function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 2400 * Math.max(1, hold())); }
+// 上に出る細い知らせが、開いている窓（物件・カード売り場など）の「持っているお金」の行に重ならないように、出す高さをずらす（笠井さんの希望）
+//   ① 窓の上にあきがあれば、そこへ  ② なければ、お金の行のすぐ上（窓の題名の所）へ  ③ それも無理なら、画面のいちばん下へ
+function toastPlace(e) {
+  e.style.top = '';
+  const box = [...document.querySelectorAll('.pop.on .box')].pop(), sub = box && box.querySelector('h2 + p.c'); if (!sub || !document.elementsFromPoint) return;
+  const h = e.offsetHeight, w = e.offsetWidth, cx = e.offsetLeft, y0 = e.offsetTop;
+  const hit = (top, what) => [-0.3, 0, 0.3].some(dx => [3, h / 2, h - 3].some(dy => document.elementsFromPoint(cx + w * dx, top + dy).includes(what)));
+  if (!hit(y0, sub)) return;
+  let top = -1;
+  for (let y = y0; y >= 4 && top < 0; y -= 6) if (!hit(y, box)) top = y;
+  for (let y = y0; y >= 2 && top < 0; y -= 4) if (!hit(y, sub)) top = y;
+  if (top < 0) top = window.innerHeight - h - 8;
+  e.style.top = top + 'px';
+}
+let toastT = 0, toastI = 0;
+function toast(t) {   // 出ているあいだに窓が開くこともあるので、消えるまで何度か場所を見直す
+  const e = $('toast'); e.textContent = t; e.classList.add('on'); toastPlace(e); clearInterval(toastI); toastI = setInterval(() => toastPlace(e), 250);
+  clearTimeout(toastT); toastT = setTimeout(() => { e.classList.remove('on'); clearInterval(toastI); }, 2400 * Math.max(1, hold()));
+}
 
 // ---------- 画面の部品を、今のようすに合わせる ----------
 let avs = [];
@@ -372,8 +399,8 @@ const chips = [];
 // 上の札の名前の色：キャラのイメージカラー（もとーきぃ＝黄緑／りょーちゃん＝オレンジ寄りの赤／みにぃ＝ピンク／ひろぱ＝ミント／みっきぃ＝赤／どなるどぅ＝黄色／べいまっくすー＝白）。人がつけた名前でも、キャラの色で出す
 const NAMECOL = ['#b4f25e', '#ffa57c', '#ff9fd2', '#6fead2', '#ff5a70', '#ffe45e', '#ffffff'];
 function playersUI() {
-  const s = S(), B = $('players'), k = s.seats.map(x => x.char + label(s.seats.indexOf(x))).join(); if (B.dataset.k !== k) { B.dataset.k = k; B.replaceChildren(); chips.length = 0; s.seats.forEach((p, i) => { const d = el('button', 'pl'); d.type = 'button'; d.style.setProperty('--c', DR.COL[i]); d.style.setProperty('--n', NAMECOL[p.char] || '#dfe1ff'); const em = el('em'), n = el('div', 'n'), m = el('div', 'm'), a = el('div', 'a'); d.append(em, avatar(p.char, 30, 32, 0.27, 'idle', 'n'), n, m, a); d.addEventListener('click', () => { snd.tap(); owned(i); }); B.append(d); chips.push({ d, em, n, m, a }); }); }
-  s.seats.forEach((p, i) => { const c = chips[i]; c.d.classList.toggle('turn', V.actor === i); c.n.textContent = label(i) + (i === me ? '★' : ''); c.m.textContent = money(V.money[i]); c.a.textContent = '物件' + E.count(s, i) + 'こ'; c.em.textContent = p.away ? '任' : p.cpu ? 'CP' : ''; });
+  const s = S(), B = $('players'), k = s.seats.map(x => x.char + label(s.seats.indexOf(x))).join(); if (B.dataset.k !== k) { B.dataset.k = k; B.replaceChildren(); chips.length = 0; s.seats.forEach((p, i) => { const d = el('button', 'pl'); d.type = 'button'; d.style.setProperty('--c', DR.COL[i]); d.style.setProperty('--n', NAMECOL[p.char] || '#dfe1ff'); const em = el('em'), n = el('div', 'n'), m = el('div', 'm'), a = el('div', 'a'); d.append(el('i', 'king', '大王'), em, avatar(p.char, 30, 32, 0.27, 'idle', 'n'), n, m, a); d.addEventListener('click', () => { snd.tap(); owned(i); }); B.append(d); chips.push({ d, em, n, m, a }); }); }
+  s.seats.forEach((p, i) => { const c = chips[i]; c.d.classList.toggle('turn', V.actor === i); c.d.classList.toggle('king', V.tanuki === i); c.n.textContent = label(i) + (i === me ? '★' : ''); c.m.textContent = money(V.money[i]); c.a.textContent = '物件' + E.count(s, i) + 'こ'; c.em.textContent = p.away ? '任' : p.cpu ? 'CP' : ''; });
 }
 const FLY = { air: '飛行機', sky: '空の旅パス', gate: 'どこでも改札' };
 function sync() {
