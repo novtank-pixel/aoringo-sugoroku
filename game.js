@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 26, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const RULE = 18, SELL = 20, UP = 25, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。みんなで遊ぶ部屋は、作った版の決まりのまま）
+const VER = 27, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const RULE = 18, SELL = 20, UP = 27, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -268,7 +268,13 @@ function show() {
 // ---------- 出来事を進める ----------
 const POPS = ['shop', 'hand', 'settle', 'fin', 'menu', 'help', 'ask', 'sure', 'solo', 'tv'];
 function reset() { room = ROOM.fresh(); pos = 0; pred = []; sentQ = -1; sentN = -1; pick = null; thinkQ = ''; finShown = false; shopHidden = false; clearSteps(); camMode = 'follow'; cam.ready = false; lastPhase = ''; for (const x of POPS) $(x).classList.remove('on'); }
-function catchUp() { while (pos < link.log.length) { if (S()) { let a; while ((a = E.auto(S()))) if (!E.apply(S(), a)) break; S().out = []; } ROOM.feed(room, link.log[pos++]); } if (S()) S().out = []; clearSteps(true); syncV(); thinkQ = ''; key = ''; }
+// 「おまかせ」からもどる合図 [番, 席, 'z']：決まりの版27からは「旅の番（S.q）がいくつの所でもどるか」を合図に持たせる。
+//   コンピューターが代わりにした操作は記録に残らないので、前は「人の操作を待つ所」まで合図が後回しになり、ひとり旅（ほかは全員コンピューター）では、旅のおわりまで戻れなかった。
+//   版27からは、記録を流し直す時も「旅の番がその数になった所」で合図を入れる（どの端末でも、開き直しても、同じ所）。前の版で作った部屋は、前の受け取り方のまま。
+const BACKX = 27, backAt = (ev, s) => !!s && s.cfg.v >= BACKX && Array.isArray(ev) && typeof ev[0] === 'number' && ev[0] > 0 && ev[2] === 'z' && s.q >= ev[0];
+let autoN = 0, autoQ = 0, backWait = 0;   // autoN＝最後に記録を1つ読んでから、代わりの操作をいくつ進めたか。autoQ＝その最後の1つの前の「旅の番」。backWait＝もどる合図を出して、返事を待っている
+const goBack = () => { const s = S(), v = s.cfg.v >= BACKX; if (v) backWait = now(); act([v ? s.q : 0, me, 'z'], false); };
+function catchUp() { while (pos < link.log.length) { if (S()) { let a; while (!backAt(link.log[pos], S()) && (a = E.auto(S()))) if (!E.apply(S(), a)) break; S().out = []; } ROOM.feed(room, link.log[pos++]); } if (S()) S().out = []; clearSteps(true); syncV(); thinkQ = ''; key = ''; autoN = 0; }
 function rebuild() { room = ROOM.fresh(); pos = 0; pred = []; catchUp(); sentQ = -1; sentN = -1; pick = null; }
 function stamp(ev) { const s = S(); if (screen !== 'game' || !s) return; const i = s.seats.findIndex(x => x.id === ev[1]); if (i >= 0 && WORDS.stamps[ev[2]]) { toast(`${label(i)}：${WORDS.stamps[ev[2]]}`); floatAt(i, WORDS.stamps[ev[2]], '#fff36a'); snd.card(); } }
 function pump() {
@@ -276,12 +282,17 @@ function pump() {
   while (pred.length && pos < link.log.length) { const ev = link.log[pos]; if (ev[0] === 'M') { stamp(ev); pos++; continue; } if (ROOM.same(ev, pred[0])) { pred.shift(); pos++; } else { rebuild(); break; } }
   if (link.log.length - pos > 9 && !link.local) catchUp();
   if (screen === 'game') tickSteps();
+  if (screen === 'game' && !pred.length && pos < link.log.length && backAt(link.log[pos], S())) {   // もどる合図は、演出のとちゅうでも、すぐ入れる
+    backWait = 0; if (autoN && autoQ >= link.log[pos][0]) { rebuild(); key = ''; return; }           // この端末が先に進みすぎていたら、記録から流し直して、もどる所をそろえる
+    ROOM.feed(room, link.log[pos++]); autoN = 0; thinkQ = ''; show(); return;
+  }
   if (busy() || (document.hidden && link.local)) return;
   const s = S(), a = s && screen === 'game' ? E.auto(s) : null;
   if (a) {
+    if (backWait && t - backWait < 8000) return;      // もどる合図の返事を待つあいだは、代わりの操作を進めない
     const k = s.q + '/' + a[1] + '/' + a[2]; if (thinkQ !== k) { thinkQ = k; thinkAt = t + (a[2] === 'n' ? 0 : a[2] === 'e' || a[2] === 'b' || a[2] === 'u' ? 260 : a[2] === 'k' || a[2] === 'g' ? 1100 : 650) * (quick() ? 0.4 : 1); }
-    if (t >= thinkAt) { if (E.apply(s, a)) show(); thinkQ = ''; }
-  } else if (!pred.length && pos < link.log.length) { const ev = link.log[pos++]; if (ev[0] === 'M') stamp(ev); else { const had = !!S(); ROOM.feed(room, ev); if (!had && S()) begin(); if (S() && screen === 'game') show(); } }
+    if (t >= thinkAt) { const q0 = s.q; if (E.apply(s, a)) { autoN++; autoQ = q0; show(); } thinkQ = ''; }
+  } else if (!pred.length && pos < link.log.length) { const ev = link.log[pos++]; if (ev[0] === 'M') stamp(ev); else { autoN = 0; const had = !!S(); ROOM.feed(room, ev); if (!had && S()) begin(); if (S() && screen === 'game') show(); } }
 }
 function act(ev, predict) {                          // 自分の操作。1人で決められる場面では、返事を待たずに先に進めて見せる
   if (link.local) { link.send(ev); return; }
@@ -416,7 +427,8 @@ function sync() {
   const cd = $('cDate'); cd.replaceChildren(el('b', '', String(V.year)), '年目 ', el('b', '', String(MONTHS[V.mi])), '月'); if (V.year === s.cfg.years && V.mi >= 9) cd.append(el('i', 'hot', '2倍')); else if (s.eco) cd.append(el('i', s.eco > 0 ? 'up' : 'down', s.eco > 0 ? '好景気' : '不景気'));
   const n = M.nodes[V.dest], dd = M.dist(V.dest)[V.tok[V.actor].at]; $('cDest').replaceChildren('目的地 ', el('b', '', n.name), el('small', '', dd ? `あと${dd}マス` : '到着'));
   $('zAll').classList.toggle('on', camMode === 'all');
-  const say = $('say'), A = $('act'); say.replaceChildren(); A.replaceChildren();
+  // 「おまかせ」中は、下のらんに「もどって自分で遊ぶ」を出したままにする（演出の間も消さない・作り直さない。作り直すと、押したはずの指が空振りする）
+  const say = $('say'), A = $('act'), awayMe = me >= 0 && s.seats[me].away && s.phase !== 'over', keep = awayMe && A.classList.contains('away'); if (!keep) { say.replaceChildren(); A.replaceChildren(); } A.classList.toggle('away', awayMe);
   const add = (cls, text, fn, off) => { const b = btn(cls, text, fn); b.disabled = !!off; A.append(b); return b; };
   const shopMine = me >= 0 && !s.seats[me].away && s.turn === me && s.phase === 'shop';   // 買った直後の短い演出の間も、お店の窓は出したままにする
   if (!shopMine || shopHidden) $('shop').classList.remove('on');
@@ -425,9 +437,12 @@ function sync() {
   if (s.phase !== 'settle') $('settle').classList.remove('on');
   if (s.phase !== 'over') $('fin').classList.remove('on');
   if (s.phase !== 'settle' && s.phase !== 'over') tvOff();
+  if (awayMe) {
+    if (!keep) { say.append('いまは コンピューターが代わりに進めています'); const b = add('main gold', 'もどって自分で遊ぶ', () => { goBack(); b.disabled = true; b.textContent = 'もどっています…'; setTimeout(() => { if (b.isConnected) { A.classList.remove('away'); key = ''; } }, 9000); }); }
+    return;
+  }
   if (!free) { if (cur && cur.wait) { say.append('画面をタップすると、次へ進みます'); add('main', '次へ', () => { skipStep(); }); } return; }
   if (s.phase === 'over') { if (!finShown) { finShown = true; finKeep(); ceremony(fin); } else if (!$('fin').classList.contains('on') && !$('tv').classList.contains('on')) { say.append('旅はおわりました'); add('sub', '地図を見る', () => {}); add('main', '最終結果を見る', fin); } return; }
-  if (me >= 0 && s.seats[me].away) { say.append('いまは コンピューターが代わりに進めています'); add('main gold', 'もどって自分で遊ぶ', () => act([0, me, 'z'], false)); return; }
   if (s.phase === 'settle') {
     if (!finShown) { finShown = true; if (newsOn(s)) news(settleView); else settleView(); }   // 最後の年のほかは、決算の前にニュースを流す（最後の年は、表彰式がその役目）
     if (me >= 0 && !s.seats[me].ok) { say.append('決算です'); add('main', '決算を見る', settleView); } else { const w = s.seats.map((x, i) => [x, i]).filter(([x]) => !x.ok && !x.cpu && !x.away).map(([, i]) => i); say.append(w.map(label).join('・') + 'さんを待っています…'); if (late) w.forEach(i => add('sub', label(i) + 'さんを おまかせに', () => act([0, i, 'a'], false))); }
@@ -862,7 +877,7 @@ function menu() {
   const B = $('menuBox'), s = S(), m = el('div', 'menu'), x = me >= 0 ? s.seats[me] : null; head(B, link.local ? `メニュー（保存${slot}）` : 'メニュー（部屋 ' + link.r + '）');
   const tide = E.tide(s), info = [`目的地の賞金 ${fmt(s.bonus)}`, tide[0] >= 1.5 ? '夏：青マス多め・赤マス少なめ' : tide[1] >= 1.5 ? '冬：赤マス多め・青マス少なめ' : '', s.eco > 0 ? `好景気（あと${s.ecoLeft}か月）` : s.eco < 0 ? `不景気（あと${s.ecoLeft}か月）` : '', s.fest ? `${M.nodes[s.fest.node].name}で${s.fest.kind === 'm' ? 'ライブ' : 'パレード'}（あと${s.fest.left}か月）` : '', Object.keys(s.traps).length ? `影マス ${Object.keys(s.traps).length}つ` : ''].filter(Boolean), t0 = el('p', 'c tags'); info.forEach(v => t0.append(el('em', '', v))); B.append(t0);
   const t = (on, a, b, fn) => m.append(btn('sub' + (on ? ' on' : ''), on ? a : b, fn)), close = () => $('menu').classList.remove('on');
-  if (x && s.phase !== 'over') t(x.away, 'おまかせ中（もどる）', 'おまかせにする', () => { act([0, me, x.away ? 'z' : 'a'], false); close(); });
+  if (x && s.phase !== 'over') t(x.away, 'おまかせ中（もどる）', 'おまかせにする', () => { if (x.away) goBack(); else act([0, me, 'a'], false); close(); });
   if (link.local) m.append(btn('sub', '表示の速さ：' + SPEEDS[speed()], () => { P.speed = (speed() + 1) % 3; save(); menu(); }));   // みんなで遊ぶ時は全員同じ速さ
   t(P.bgm, '音楽 オン', '音楽 オフ', () => { P.bgm = !P.bgm; AOBGM.on(P.bgm); save(); menu(); }); t(P.se, '効果音 オン', '効果音 オフ', () => { P.se = !P.se; save(); menu(); });
   if (x) m.append(btn('sub', 'スタンプ帳', stampView));
@@ -957,5 +972,5 @@ fetch('ver.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text(
   const sm = (back || '').match(/^solo(\d)$/);
   if (sm) { const q = soloLive(+sm[1]); if (q) solo(q.log, +sm[1]); } else if (back && P.name && API) enter($('jGo'), back);
 }
-if (DEV) window.__game = { news, ceremony, fin, settleView, anchorOf, tradeAll, look: (x, y, z) => { manual = { x, y, z: z || baseZ() }; camMode = 'manual'; key = ''; }, kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get slot() { return slot; }, soloWin, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); }, voyage: (to, from) => voyageStep(me, to || 'dream', true, from), drain: () => { let n = 0; while (cur || steps.length) { let c = cur; if (!c) { c = steps.shift(); c.t0 = now(); c.d = 0; if (c.start) c.start(); } cur = null; if (c.update) c.update(1); if (c.end) c.end(); n++; } syncV(); key = ''; return n; }, views: { shopView, handView, owned, stationView, stampView, settleView, fin, askView, menu, help } };
+if (DEV) window.__game = { rebuild, news, ceremony, fin, settleView, anchorOf, tradeAll, look: (x, y, z) => { manual = { x, y, z: z || baseZ() }; camMode = 'manual'; key = ''; }, kingShow, banner, snd, fake(c) { ac = c; mixer = null; grain = null; }, show, sync, P, link, E, V, cam, get S() { return S(); }, get me() { return me; }, get room() { return room; }, get screen() { return screen; }, get slot() { return slot; }, soloWin, get busy() { return busy(); }, get pick() { return pick; }, set pick(v) { pick = v; }, play, act, solo, leave, enter, pump, frame, skip: () => { if (cur) cur.d = 0; }, rush: () => { clearSteps(); syncV(); }, voyage: (to, from) => voyageStep(me, to || 'dream', true, from), drain: () => { let n = 0; while (cur || steps.length) { let c = cur; if (!c) { c = steps.shift(); c.t0 = now(); c.d = 0; if (c.start) c.start(); } cur = null; if (c.update) c.update(1); if (c.end) c.end(); n++; } syncV(); key = ''; return n; }, views: { shopView, handView, owned, stationView, stampView, settleView, fin, askView, menu, help } };
 })();
