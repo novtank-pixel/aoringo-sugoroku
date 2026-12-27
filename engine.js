@@ -179,6 +179,7 @@ const shinWorth = (S, from, far, d) => { let t = 0; for (let n = 1; n <= 6; n++)
 // 決まりの版が29からの旅では、空港は駅とは別のマス（駅のとなり）。飛行機は、空港のマスから乗って、空港のマスにおりる（駅には直接つかない＝目的地にいきなり着くことはない）
 // その前の版で始めた旅は「空港のある駅から、空港のある駅へ」のまま（空港のマスには入れない）
 // カード売り場も同じ：決まり29からは、駅のとなりの「カード売り場のマス」に止まった時だけ、カードを買ったり売ったりできる（駅では物件だけ）。その前の版の旅は「売り場のある駅」のまま
+const ROUTEX = 30, routed = S => S.cfg.v >= ROUTEX, flyTo = (S, at) => routed(S) && nodes[at].type === 'a' ? M.routes[at] : airList(S).filter(a => a !== at);   // 版30：空港から飛行機で飛べるのは、路線のある空港だけ（カード「空の旅パス」は、前と同じで好きな空港へ）
 const AIRX = 29, airSq = S => S.cfg.v >= AIRX, airList = S => airSq(S) ? M.ports : M.airports, canFly = (S, at) => airSq(S) ? nodes[at].type === 'a' : !!nodes[at].air, canShop = (S, at) => airSq(S) ? nodes[at].type === 'v' : !!nodes[at].shop;
 
 // ---------- 進めるマス ----------
@@ -572,7 +573,8 @@ function happen(S, m) {
 function upgrade(S, v) {
   if (!S || !Number.isInteger(v) || v <= S.cfg.v) return false; const was = S.cfg.v; S.cfg.v = v; if (S.phase === 'over') return true;
   if (was < SHINX && v >= SHINX && S.phase === 'move' && S.fly === 'shin' && S.dice && S.dice.length) S.opts = shinOpts(S, S.seats[S.turn].at, S.dice[0]);
-  if (was < AIRX && v >= AIRX && S.phase === 'move' && (S.fly === 'air' || S.fly === 'sky')) { const at = S.seats[S.turn].at; S.opts = M.ports.filter(a => a !== at).map(to => ({ to, path: [at, to] })); }   // 飛行機の行き先を選んでいるとちゅうなら、行き先を空港のマスで出し直す
+  if (was < AIRX && v >= AIRX && S.phase === 'move' && (S.fly === 'air' || S.fly === 'sky')) { const at = S.seats[S.turn].at; S.opts = M.ports.filter(a => a !== at).map(to => ({ to, path: [at, to] })); }
+  if (was < ROUTEX && v >= ROUTEX && S.phase === 'move' && S.fly === 'air') { const at = S.seats[S.turn].at; if (nodes[at].type === 'a') S.opts = M.routes[at].map(to => ({ to, path: [at, to] })); }   // 版30へ上がった時、空港から飛ぶ先を選んでいるとちゅうなら、路線のある空港で出し直す   // 飛行機の行き先を選んでいるとちゅうなら、行き先を空港のマスで出し直す
     // 新幹線に乗って行き先を選んでいるとちゅうなら、行き先を新しい決まりで出し直す
   S.seats.forEach((p, i) => { for (let k = p.cards.length - 1; k >= 0; k--) { const c = p.cards[k]; if (live(S, c)) continue; const gain = cardSell(c); p.cards.splice(k, 1); p.money += gain; S.out.push({ e: 'gone', s: i, card: c, gain }); } });
   return true;
@@ -591,7 +593,7 @@ function apply(S, ev) {
     if (k === 'r') { S.q++; goMove(S, throwDice(S, 1)); return true; }
     if (k === 'c') { if (!useCard(S, x, y)) return false; S.q++; return true; }
     if (k === 'x') { const v = fare(S, 'shin'); if (!nodes[p.at].shin || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); const d = throwDice(S, 1); S.dice = d; S.opts = shinOpts(S, p.at, d[0]); S.fly = 'shin'; S.phase = 'move'; S.out.push({ e: 'roll', s: i, dice: d, shin: true }); return true; }
-    if (k === 'f') { const v = fare(S, 'air'); if (!canFly(S, p.at) || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); goFly(S, airList(S), 'air'); return true; }
+    if (k === 'f') { const v = fare(S, 'air'); if (!canFly(S, p.at) || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); goFly(S, flyTo(S, p.at), 'air'); return true; }
     return false;
   }
   if (S.phase === 'move') {
@@ -663,7 +665,7 @@ function think(S, i) {
       }
     }
     if (lv > 0 || luck(S, 'ride') < 0.12) {             // 遠い時は、飛行機や新幹線に乗る
-      if (canFly(S, p.at) && p.money >= fare(S, 'air') * 3 && far >= 18) { const a = airList(S).filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0]; if (far - d[a] >= 12) return ev('f'); }
+      if (canFly(S, p.at) && p.money >= fare(S, 'air') * 3 && far >= 18) { const a = flyTo(S, p.at).slice().sort((a, b) => d[a] - d[b])[0]; if (far - d[a] >= 12) return ev('f'); }
       if (here.shin && p.money >= fare(S, 'shin') * 2 && far >= 8 && (shinExact(S) ? shinWorth(S, p.at, far, d) : M.shinReach(p.at, 3).some(o => far - d[o.to] >= 6))) return ev('x');
     }
     return ev('r');
@@ -672,7 +674,7 @@ function think(S, i) {
     const score = o => {
       const n = nodes[o.to]; let v = o.to === S.dest ? 1e6 : -d[o.to] * (lv === 0 ? 70 : 100);
       if (S.traps[o.to]) v -= 150; else if (n.type === 'b') v += 90 * BLUE[month(S)]; else if (n.type === 'r') v -= p.cards.includes(CI.charm) ? 0 : 110 * RED[month(S)]; else if (n.type === 'c') v += p.cards.length < handMax(p) ? 120 : 20; else if (n.type === 'q') v += n.dream ? 110 : 60; else if (n.type === 'g') v += 100;
-      else if (n.type === 'a') { const a = lv > 0 && p.money >= fare(S, 'air') * 3 ? M.ports.filter(x => x !== o.to).sort((x, y) => d[x] - d[y])[0] : null; if (a != null && d[o.to] - d[a] >= 20) v = -(d[a] + 9) * 100; }   // 空港のマス：とても遠い時だけ、飛んだ先から歩くつもりで点をつける（止まる番と飛ぶ番で、9マスぶんの回り道）
+      else if (n.type === 'a') { const a = lv > 0 && p.money >= fare(S, 'air') * 3 ? flyTo(S, o.to).slice().sort((x, y) => d[x] - d[y])[0] : null; if (a != null && d[o.to] - d[a] >= 20) v = -(d[a] + 9) * 100; }   // 空港のマス：とても遠い時だけ、飛んだ先から歩くつもりで点をつける（止まる番と飛ぶ番で、9マスぶんの回り道）
       else if (n.type === 'v') v += lv > 0 && p.cards.length < 4 && p.money > 12000 ? 130 : 10;   // カード売り場のマス：手持ちが少なくて、お金がある時に寄る
       else if (lv > 0) { const free = n.props.filter(x => S.owner[x] === -1 && props[x].price <= p.money); v += lv > 1 ? Math.min(330, free.reduce((a, x) => a + props[x].price * props[x].rate / 3000, 0) + (free.length && free.length === n.props.length && free.reduce((a, x) => a + props[x].price, 0) <= p.money ? 150 : 0)) : Math.min(120, free.length * 40); if (n.shop && !airSq(S)) v += 30; if (!p.stamps[o.to]) v += 40; if (S.fest && S.fest.node === o.to && !S.fest.got[i]) v += 250; }
       if (S.tanuki === i && o.path.slice(1).some(x => S.seats.some((q, k) => k !== i && q.at === x))) v += 260;
@@ -713,5 +715,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, routed, flyTo, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);

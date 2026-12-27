@@ -487,6 +487,25 @@ for (const [sn, name, x, y] of PORT) if (!side(sn, 'a', name, x, y, 'port', port
 for (const [sn, x, y] of MART) if (!side(sn, 'v', sn + 'のカード売り場', x, y, 'mart', marts, martLinks).shop) throw new Error('カード売り場の駅でない ' + sn);
 if (ports.length !== stations.filter(s => s.air).length || marts.length !== stations.filter(s => s.shop).length) throw new Error('空港か売り場の数が合わない');
 const sides = ports.concat(marts);
+// 空港の路線（版30）：その空港から飛べる空港。実際の定期便に近づけた（季節だけの便は入れていない。名古屋は中部と小牧、大阪は伊丹・関西・神戸、宮古は下地島もまとめた）。片方に書けば、行きと帰りの両方に入る
+const ROUTE = {
+  '稚内': '札幌 東京', '釧路': '札幌 東京 大阪',
+  '札幌': '函館 青森 仙台 成田 東京 新潟 名古屋 金沢 大阪 広島 福岡 那覇',
+  '函館': '東京 名古屋 大阪', '青森': '東京 名古屋 大阪',
+  '仙台': '成田 新潟 名古屋 大阪 出雲 広島 福岡 那覇',
+  '成田': '名古屋 大阪 広島 高松 高知 松山 福岡 長崎 熊本 宮崎 鹿児島 那覇 石垣島',
+  '東京': '金沢 名古屋 大阪 出雲 広島 高松 高知 松山 福岡 長崎 熊本 宮崎 鹿児島 那覇 宮古島 石垣島',
+  '新潟': '名古屋 大阪 福岡 那覇',
+  '名古屋': '出雲 高知 松山 福岡 長崎 熊本 宮崎 鹿児島 那覇 宮古島 石垣島',
+  '金沢': '福岡 那覇',
+  '大阪': '出雲 高知 松山 福岡 長崎 熊本 宮崎 鹿児島 那覇 宮古島 石垣島',
+  '出雲': '福岡', '広島': '那覇', '高松': '那覇', '高知': '福岡', '松山': '福岡 鹿児島 那覇', '福岡': '宮崎 鹿児島 那覇 石垣島',
+  '長崎': '那覇', '熊本': '那覇', '宮崎': '那覇', '鹿児島': '那覇', '那覇': '宮古島 石垣島', '宮古島': '石垣島',
+};
+const routes = {}, routeLinks = []; for (const a of ports) routes[a] = [];
+for (const k in ROUTE) for (const t of ROUTE[k].split(' ')) { const a = nodes[byName[k]] && nodes[byName[k]].port, b = nodes[byName[t]] && nodes[byName[t]].port; if (a == null || b == null || a === b || routes[a].includes(b)) throw new Error('路線の書き方 ' + k + '・' + t); routes[a].push(b); routes[b].push(a); routeLinks.push([a, b]); }
+for (const a of ports) { routes[a].sort((x, y) => x - y); if (routes[a].length < 2) throw new Error('路線が少ない ' + nodes[a].name); }
+{ const seen = new Set([ports[0]]), q = [ports[0]]; for (let i = 0; i < q.length; i++) for (const b of routes[q[i]]) if (!seen.has(b)) { seen.add(b); q.push(b); } if (seen.size !== ports.length) throw new Error('路線でつながらない空港がある'); }
 // ある場所から、すべてのマスまでの歩数（空港とカード売り場のマスは、となりの駅から1歩）
 const dcache = new Map();
 function dist(from) {
@@ -498,5 +517,5 @@ function dist(from) {
 if (dist(0).some(v => v > 900)) throw new Error('つながっていないマスがある');
 const unflat = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
 const dense = (poly, step) => { const out = []; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step)); for (let k = 0; k < n; k++) out.push(proj(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n)); }); return out; };
-root.TMAP = { nodes, stations, props, links, byName, dist, proj, CAT, AREAS, areas, WHO, shinNext, shinLinks, shinReach, shinExact, airports: stations.filter(s => s.air).map(s => s.id), ports, portLinks, marts, martLinks, marks: MARK, land: LANDXY.map(unflat), lake: unflat(LAKEXY), far: FARXY.map(unflat), fuji: (() => { const q = ['甲府', '河口湖', '箱根', '静岡'].map(n => nodes[byName[n]]); return [q.reduce((a, n) => a + n.x, 0) / 4 - 8, q.reduce((a, n) => a + n.y, 0) / 4 + 72]; })(), dream: dense(DLAND, 0.5), dreamAt: proj(...dl(0, 0)), isle: byName['ひみつの島'], resort: Array.from({ length: 120 }, (_, i) => { const a = i * 3, c = Math.max(0, Math.cos((a - 20) * Math.PI / 180)); return proj(...dl(a, 238 + 160 * c * c)); }), CRUISE, cruise: [byName['舞浜'], ...nodes.filter(n => n.cruise).map(n => n.id), byName['夢の国ゲート']] };
+root.TMAP = { nodes, stations, props, links, byName, dist, proj, CAT, AREAS, areas, WHO, shinNext, shinLinks, shinReach, shinExact, airports: stations.filter(s => s.air).map(s => s.id), routes, routeLinks, ports, portLinks, marts, martLinks, marks: MARK, land: LANDXY.map(unflat), lake: unflat(LAKEXY), far: FARXY.map(unflat), fuji: (() => { const q = ['甲府', '河口湖', '箱根', '静岡'].map(n => nodes[byName[n]]); return [q.reduce((a, n) => a + n.x, 0) / 4 - 8, q.reduce((a, n) => a + n.y, 0) / 4 + 72]; })(), dream: dense(DLAND, 0.5), dreamAt: proj(...dl(0, 0)), isle: byName['ひみつの島'], resort: Array.from({ length: 120 }, (_, i) => { const a = i * 3, c = Math.max(0, Math.cos((a - 20) * Math.PI / 180)); return proj(...dl(a, 238 + 160 * c * c)); }), CRUISE, cruise: [byName['舞浜'], ...nodes.filter(n => n.cruise).map(n => n.id), byName['夢の国ゲート']] };
 })(typeof window !== 'undefined' ? window : globalThis);

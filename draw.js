@@ -473,6 +473,33 @@ function pins(g, cam, W, H, v, t, top) {
   }
   g.globalAlpha = 1;
 }
+// 空港の路線（版30）：もとの空港から、飛べる空港へ、ゆるい弧の線を引く。点線が先へ流れて、向きが分かる。
+// 引いた地図でも見えるように、線と印は「画面での太さ」で描き、まわりの地図は少し暗くする
+function airways(g, from, list, t, z, pick) {
+  const px = n => n / z; g.save(); g.lineCap = 'round';
+  g.fillStyle = 'rgba(6,12,36,.5)'; g.fillRect(-30000, -30000, 60000, 60000);
+  const arc = n => { const dx = n.x - from.x, dy = n.y - from.y, k = 0.16 * (dx >= 0 ? -1 : 1); g.beginPath(); g.moveTo(from.x, from.y); g.quadraticCurveTo(from.x + dx / 2 - dy * k, from.y + dy / 2 + dx * k, n.x, n.y); };
+  for (const id of list) { arc(M.nodes[id]); g.strokeStyle = 'rgba(8,16,48,.8)'; g.lineWidth = px(5.5); g.stroke(); }
+  for (const id of list) { const on = id === pick; arc(M.nodes[id]); g.strokeStyle = on ? '#fff36a' : '#9fe0ff'; g.lineWidth = px(on ? 3.6 : 2.4); g.setLineDash([px(7), px(7)]); g.lineDashOffset = -t * px(22); g.stroke(); }
+  g.setLineDash([]); g.lineDashOffset = 0;
+  const mark = (n, col, r) => { g.fillStyle = 'rgba(8,16,48,.85)'; circ(g, n.x, n.y, r + px(2)); g.fillStyle = col; circ(g, n.x, n.y, r); if (r * z >= 9) port(g, n, t); };   // 引いた地図では色の丸、寄った地図では空港の札
+  for (const id of list) mark(M.nodes[id], id === pick ? '#fff36a' : '#9fe0ff', Math.max(18, px(6)));
+  mark(from, '#ffd23c', Math.max(19, px(7.5)));
+  for (let i = 0; i < 2; i++) { const u = (t * 0.8 + i / 2) % 1; g.strokeStyle = `rgba(255,220,80,${1 - u})`; g.lineWidth = px(3); g.beginPath(); g.arc(from.x, from.y, Math.max(19, px(7.5)) + px(4 + u * 16), 0, TAU); g.stroke(); }
+  g.restore();
+}
+// 路線の空港の名前：ほかの名前と重ならない場所（下・上・右・左）をさがして置く
+function airNames(g, from, list, z, pick) {
+  const px = n => n / z, fs = Math.max(13, px(11.5)), r = Math.max(18, px(6)) + px(3), used = [];
+  const hit = b => used.some(u => b[0] < u[2] && u[0] < b[2] && b[1] < u[3] && u[1] < b[3]);
+  const put = (n, s, col, size) => { g.font = `800 ${size}px ${FONT}`; const w = g.measureText(s).width + size * 0.5, h = size * 1.25, gap = r + h / 2;
+    const cand = [[0, gap], [0, -gap], [r + w / 2, 0], [-r - w / 2, 0], [r + w / 2, gap * 0.8], [-r - w / 2, gap * 0.8], [r + w / 2, -gap * 0.8], [-r - w / 2, -gap * 0.8], [0, gap + h], [0, -gap - h]];
+    let c = cand.find(([dx, dy]) => !hit([n.x + dx - w / 2, n.y + dy - h / 2, n.x + dx + w / 2, n.y + dy + h / 2])) || cand[0];
+    used.push([n.x + c[0] - w / 2, n.y + c[1] - h / 2, n.x + c[0] + w / 2, n.y + c[1] + h / 2]); outlined(g, s, n.x + c[0], n.y + c[1], size, col); };
+  for (const id of [from.id, ...list]) { const n = M.nodes[id]; used.push([n.x - r, n.y - r, n.x + r, n.y + r]); }
+  put(from, from.name + 'から', '#ffd23c', fs * 1.15);
+  for (const id of list.slice().sort((a, b) => M.nodes[a].y - M.nodes[b].y)) put(M.nodes[id], M.nodes[id].name.replace('空港', ''), id === pick ? '#fff36a' : '#e6f6ff', fs);
+}
 function map(g, cam, W, H, S, v, t) {
   const m = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3][v.mi || 0], se = SEASON(m);
   sea(g, W, H, se);
@@ -489,6 +516,7 @@ function map(g, cam, W, H, S, v, t) {
   for (const n of M.stations) if (vis(n)) station(g, n, S, cam.z, t);
   if (S && S.fest && vis(M.nodes[S.fest.node])) festMark(g, M.nodes[S.fest.node], S.fest.kind, t);
   const grow = Math.max(1, 0.5 / cam.z);
+  if (PORTS && v.routes != null && v.routeTo) airways(g, M.nodes[v.routes], v.routeTo, t, cam.z, v.pick);
   if (v.opts) for (const o of v.opts) { const n = M.nodes[o], on = o === v.pick, r = ((n.type === 's' ? 30 : n.type === 'b' || n.type === 'r' ? 17.5 : n.type === 'a' || n.type === 'v' ? 23 : 21) + Math.sin(t * 6 + o) * 2.5) * grow; g.strokeStyle = on ? '#fff36a' : v.optKind ? '#8ff0ff' : '#fff'; g.lineWidth = (on ? 6 : 3.4) * grow; g.beginPath(); g.arc(n.x, n.y, r, 0, TAU); g.stroke(); if (on) { g.fillStyle = 'rgba(255,243,106,.28)'; circ(g, n.x, n.y, r); } }
   if (v.dest >= 0) { const n = M.nodes[v.dest]; for (let i = 0; i < 2; i++) { const u = (t * 0.7 + i / 2) % 1; g.strokeStyle = `rgba(255,95,141,${1 - u})`; g.lineWidth = 5 * grow; g.beginPath(); g.arc(n.x, n.y, (24 + u * 40) * grow, 0, TAU); g.stroke(); } }
   if (v.dest >= 0) { const n = M.nodes[v.dest], s = Math.max(1, 0.62 / cam.z), by = n.y - 26 - Math.abs(Math.sin(t * 3)) * 6; g.save(); g.translate(n.x, by); g.scale(s, s); g.fillStyle = '#fff'; g.fillRect(-2, -40, 4, 40); g.fillStyle = '#ff3d6e'; poly(g, 2, -40, 34, -31, 2, -21); txt(g, '目', 13, -30.5, 11, '#fff'); g.restore(); }
@@ -514,10 +542,12 @@ function map(g, cam, W, H, S, v, t) {
   for (const n of M.stations) {
     if (!vis(n)) continue; const key = n.id === v.dest || (v.opts && v.opts.includes(n.id)) || (S && S.fest && S.fest.node === n.id);
     if (cam.z < 0.34 && !key && !BIG.includes(n.name)) continue;
+    if (v.routes != null && cam.z < 0.62 && n.id !== v.dest) continue;   // 路線を見ている時（引いた地図）は、空港の名前が読めるように、駅の名前は目的地だけにする
     if (cam.z < 0.62 && !key && (n.fukui || n.dream) && !BIG.includes(n.name)) continue;
     outlined(g, n.name, n.x, n.y + 4, fz, n.id === v.dest ? '#ffb0c8' : n.dream ? '#ffd6f5' : n.fukui ? '#ffe9a0' : '#fff');
   }
-  if (PORTS) for (const id of M.ports) { const n = M.nodes[id]; if (!vis(n)) continue; const key = v.opts && v.opts.includes(id); if (cam.z < 0.62 && !key) continue; outlined(g, n.name, n.x, n.y + 24, fz * 0.6, key && id === v.pick ? '#fff36a' : '#d6f1ff'); }   // 空港の名前（小さめ）
+  if (PORTS) for (const id of M.ports) { const n = M.nodes[id]; if (!vis(n)) continue; if (v.routes != null && (id === v.routes || v.routeTo.includes(id))) continue; const key = v.opts && v.opts.includes(id); if (cam.z < 0.62 && !key) continue; outlined(g, n.name, n.x, n.y + 24, fz * 0.6, key && id === v.pick ? '#fff36a' : '#d6f1ff'); }
+  if (PORTS && v.routes != null && v.routeTo) airNames(g, M.nodes[v.routes], v.routeTo, cam.z, v.pick);   // 空港の名前（小さめ）
   if (PORTS && cam.z >= 0.62) for (const id of M.marts) { const n = M.nodes[id]; if (vis(n)) outlined(g, M.nodes[n.st].name + '売り場', n.x, n.y + 24, fz * 0.6, v.pick === id ? '#fff36a' : '#ffe9a8'); }   // カード売り場の名前（小さめ。となりの駅の名前をつける）
   pins(g, cam, W, H, v, t, true);
   for (const f of v.floats) { const u = (performance.now() - f.t0) / 1400; if (u >= 0 && u < 1) { g.globalAlpha = u > 0.7 ? (1 - u) / 0.3 : 1; outlined(g, f.text, f.x, f.y - 46 * s - u * 40 / cam.z, 19 / cam.z, f.col); g.globalAlpha = 1; } }
