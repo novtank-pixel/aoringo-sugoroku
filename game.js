@@ -2,7 +2,7 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 27, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const VER = 28, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
 const RULE = 18, SELL = 20, UP = 27, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
@@ -39,6 +39,13 @@ function hiss(d, v, delay = 0, f = 3000, to = f, type = 'highpass') {   // 「�
   const t = ac.currentTime + delay, x = ac.createBufferSource(), q = ac.createBiquadFilter(), g = ac.createGain(); x.buffer = grain; x.loop = true; q.type = type; q.frequency.setValueAtTime(f, t); if (to !== f) q.frequency.exponentialRampToValueAtTime(to, t + d);
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + d); x.connect(q); q.connect(g); g.connect(bus()); x.start(t); x.stop(t + d + 0.02);
 }
+// 汽笛のひと吹き：3つの音を重ね、出だしで音の高さが少しずり上がり、息の音がまじる（v＝大きさ、d＝長さ）
+function toot(d, v, delay = 0) {
+  if (!ac || !P.se || document.hidden) return; const t = ac.currentTime + delay, g = ac.createGain(), lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2400;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.03); g.gain.setValueAtTime(v, t + Math.max(0.04, d - 0.1)); g.gain.exponentialRampToValueAtTime(0.0001, t + d); lp.connect(g); g.connect(bus());
+  for (const [n, k, type] of [[74, 1, 'triangle'], [77, 0.8, 'triangle'], [81, 0.55, 'triangle'], [74, 0.16, 'square']]) { const o = ac.createOscillator(), a = ac.createGain(), f = hz(n); o.type = type; o.frequency.setValueAtTime(f * 0.95, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.07); a.gain.value = k; o.connect(a); a.connect(lp); o.start(t); o.stop(t + d + 0.03); }
+  hiss(d, v * 0.35, delay, 5200, 3200, 'bandpass');
+}
 const horn = (n, d, v, delay = 0) => { tone(hz(n), d, v, delay, 'sawtooth'); tone(hz(n) * 1.006, d, v * 0.7, delay, 'square'); tone(hz(n - 12), d, v * 0.8, delay, 'triangle'); };
 const drum = (v, delay = 0) => { tone(150, 0.18, v, delay, 'sine', 45); hiss(0.09, v * 0.5, delay, 1500); };
 const roll = (len, v, delay = 0) => { for (let t = 0; t < len; t += 0.045) hiss(0.04, v * (0.35 + 0.65 * t / len), delay + t, 2200); };
@@ -64,7 +71,7 @@ const snd = {
   win: () => fanfare(2.8, () => { roll(0.45, 0.07); for (const [n, at, len] of [[72, 0.45, 0.13], [72, 0.6, 0.13], [72, 0.75, 0.13], [72, 0.9, 0.38], [68, 1.3, 0.34], [70, 1.66, 0.34], [72, 2.02, 0.2], [70, 2.24, 0.1], [72, 2.36, 0.8]]) { horn(n, len, 0.055, at); horn(n + 4, len, 0.035, at); horn(n + 7, len, 0.035, at); drum(0.13, at); } cymbal(0.09, 2.36, 1.2); }),
   news: () => fanfare(1.6, () => chime([76, 80, 83, 88], 0.2, 0.09)),
   fly: () => { tone(220, 1.1, 0.07, 0, 'sine', 1800); tone(226, 1.1, 0.04, 0.03, 'triangle', 1850); hiss(1.2, 0.09, 0, 400, 6000, 'bandpass'); seq([88, 91, 96], 0.07, 0.05, 'sine', 1.0); },
-  turn: () => { tone(880, 0.12, 0.08); tone(1318, 0.22, 0.08, 0.09); tone(1760, 0.3, 0.05, 0.18); },
+  turn: () => { toot(0.13, 0.038); toot(0.5, 0.038, 0.2); },   // 自分の番が来た合図：軽い汽笛「ポッ・ポー」（笠井さんの希望）
   settle: () => fanfare(3, () => { for (const [n, at, len] of [[72, 0, 0.18], [76, 0.2, 0.18], [79, 0.4, 0.18], [84, 0.6, 0.5], [81, 1.15, 0.2], [84, 1.4, 1.0]]) { horn(n, len, 0.06, at); drum(0.12, at); } cymbal(0.08, 1.4, 1.2); coins(24, 0.04, 1.5); }),
   finale: () => fanfare(5, () => { roll(1.0, 0.09); for (const [n, at, len] of [[67, 1.0, 0.2], [72, 1.22, 0.2], [76, 1.44, 0.2], [79, 1.66, 0.6], [76, 2.34, 0.2], [79, 2.56, 0.6], [84, 3.24, 1.6]]) { horn(n, len, 0.065, at); horn(n - 5, len, 0.035, at); drum(0.15, at); } cymbal(0.1, 1.66); cymbal(0.11, 3.24, 1.8); coins(30, 0.035, 3.4); }),
   up: () => { tone(600, 0.7, 0.025, 0, 'sine', 2100); hiss(0.6, 0.02, 0, 2000, 6000, 'bandpass'); },
@@ -114,7 +121,7 @@ function music() {
 }
 
 // ---------- 部屋と旅 ----------
-let room = ROOM.fresh(), pos = 0, pred = [], screen = 'title', me = -1, sentQ = -1, sentN = -1, sentT = 0, pick = null, pickAt = 0, waitKey = '', waitAt = 0, thinkQ = '', thinkAt = 0, key = '', lobbyKey = '', shopHidden = false, finShown = false;
+let room = ROOM.fresh(), pos = 0, pred = [], screen = 'title', me = -1, sentQ = -1, sentN = -1, sentT = 0, pick = null, pickAt = 0, waitKey = '', waitAt = 0, cueKey = '', thinkQ = '', thinkAt = 0, key = '', lobbyKey = '', shopHidden = false, finShown = false;
 const link = new ROOM.Link(API, { log: () => { if (link.local && slot && link.log.some(e => e[0] === 'S')) store(soloKey(slot), finished() ? null : { at: Date.now(), v: VER, log: link.log, info: soloInfo() || (soloGet(slot) || {}).info || null }); }, net: (ok, why) => { $('net').classList.toggle('on', !ok); if (why === 'room') { toast('この部屋は、もう片付けられました'); leave(); } } });
 const S = () => room.S, finished = () => !!(S() && S().phase === 'over'), mySeat = () => S() ? S().seats.findIndex(s => s.id === P.id) : -1;
 // 保存場所の一覧に出す、旅のあらまし（総資産は決算まで伏せるので入れない）
@@ -417,7 +424,9 @@ const FLY = { air: '飛行機', sky: '空の旅パス', gate: 'どこでも改�
 function sync() {
   if (screen === 'lobby') { lobby(); return; } const s = S(); if (!s) { if (screen === 'game') go('lobby'); return; } me = mySeat();
   const free = !busy(), my = me >= 0 && !s.seats[me].away && free, turnMine = my && s.turn === me && s.phase !== 'settle' && s.phase !== 'over';
-  const wk = s.q + '/' + s.turn + '/' + s.phase + '/' + s.seats.map(x => x.ok ? 1 : 0).join(''); if (wk !== waitKey) { waitKey = wk; waitAt = now(); if (turnMine && s.phase === 'turn') snd.turn(); }
+  const wk = s.q + '/' + s.turn + '/' + s.phase + '/' + s.seats.map(x => x.ok ? 1 : 0).join(''); if (wk !== waitKey) { waitKey = wk; waitAt = now(); }
+  // 番の合図は、前の人の演出がおわって、自分のボタンが出た時に鳴らす（その番で1回だけ）。前は、演出のとちゅうで番が切りかわるので、ほとんど鳴っていなかった
+  if (turnMine && s.phase === 'turn') { const ck = s.seed + '/' + s.year + '/' + s.mi + '/' + s.turn; if (ck !== cueKey) { cueKey = ck; snd.turn(); } }
   if (free && s.phase === 'move' && s.turn === V.actor) {
     V.opts = s.opts.map(o => o.to); V.optKind = s.fly; if (turnMine && (pick == null || !V.opts.includes(pick))) pick = hint(); const o = s.opts.find(o => o.to === (turnMine ? pick : null)); V.pick = turnMine ? pick : null; V.path = o && (!s.fly || s.fly === 'shin') ? o.path : null;
   } else { V.opts = null; V.optKind = null; V.pick = null; if (free) V.path = null; }
