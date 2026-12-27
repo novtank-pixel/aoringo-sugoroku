@@ -2,7 +2,7 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 23, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const VER = 24, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
 const RULE = 18, SELL = 20, UP = 23, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
@@ -85,6 +85,8 @@ const snd = {
   sleep: () => seq([76, 72, 69, 64], 0.2, 0.06, 'sine', 0, 0.5),
   cheer: () => fanfare(1.8, () => { for (let i = 0; i < 9; i++) hiss(0.25, 0.05, i * 0.12, 1500 + (i * 331) % 1600, 2600, 'bandpass'); for (const [n, at] of [[72, 0], [76, 0.15], [79, 0.3], [84, 0.45]]) horn(n, 0.3, 0.05, at); cymbal(0.06, 0.45); }),
   trap: () => { tone(70, 0.6, 0.2, 0, 'sawtooth', 40); for (const n of [61, 67]) tone(hz(n), 0.7, 0.06, 0.05, 'square'); hiss(0.5, 0.08, 0, 200, 900, 'lowpass'); },
+  train: f => fanfare(2.3 / f, () => { for (const n of [74, 77, 81]) { tone(hz(n), 0.7, 0.05, 0, 'square', hz(n + 0.4)); tone(hz(n), 0.7, 0.04, 0, 'sawtooth'); } hiss(0.8, 0.05, 0, 3000, 1200); let t = 0.25; for (let i = 0; i < 11; i++) { hiss(0.08, 0.1 - i * 0.004, t / f, 700, 500, 'bandpass'); t += 0.11 + i * 0.016; } tone(1300, 0.4 / f, 0.045, 1.75 / f, 'sawtooth', 520); hiss(0.7, 0.2, 2.0 / f, 5000, 1500, 'bandpass'); }),   // f＝速さ（はやい設定の時は2）
+  pop: () => { tone(230, 0.09, 0.17, 0, 'square', 70); hiss(0.24, 0.17, 0, 3200, 1200, 'bandpass'); for (let i = 0; i < 7; i++) hiss(0.03, 0.035, 0.1 + i * 0.05, 6000); },
   brake: () => { hiss(0.5, 0.26, 0, 4000, 1200, 'bandpass'); tone(900, 0.45, 0.1, 0, 'sawtooth', 300); },
   eco: up => seq(up ? [72, 76, 79, 84] : [72, 68, 65, 60], 0.1, 0.08, 'triangle'),
   sprint: () => fanfare(2.2, () => { roll(0.5, 0.08); for (const [n, at, len] of [[69, 0.5, 0.14], [72, 0.66, 0.14], [76, 0.82, 0.14], [81, 0.98, 0.8]]) { horn(n, len, 0.07, at); drum(0.18, at); } cymbal(0.09, 0.98, 1.1); }),
@@ -135,7 +137,7 @@ const SPEEDS = ['ふつう', 'はやい', 'とてもはやい'], SPEED_NOTE = ['
 let tapWait = 0; const tapMode = () => { const s = S(); return speed() === 0 && !!s && me >= 0 && !s.seats[me].away; };
 let steps = [], cur = null;
 const busy = () => !!cur || steps.length > 0;
-function clearSteps(keep) { const hold = keep && cur && cur.wait && cur.tap === 2 ? cur : null; steps = []; cur = hold; V.path = null; V.floats = []; dice = null; if (!hold) banner(null); HANABI.stop(); AOVOYAGE.stop(); }   // keep＝自分宛ての「タップで次へ」の札は、出したままにする
+function clearSteps(keep) { const hold = keep && cur && cur.wait && cur.tap === 2 ? cur : null; steps = []; cur = hold; V.path = null; V.floats = []; dice = null; if (!hold) banner(null); HANABI.stop(); AOARRIVE.stop(); AOVOYAGE.stop(); }   // keep＝自分宛ての「タップで次へ」の札は、出したままにする
 function step(o) { steps.push(o); }
 function tickSteps() {
   const t = now();
@@ -201,7 +203,8 @@ function show() {
     else if (o.e === 'use') { const d = E.CARDS[o.card]; banStep({ title: `${who}さんの「${d.name}」`, text: o.to >= 0 ? `相手：${label(o.to)}さん` : d.desc, color: '#ffc93c', char: ch(o.s), mv: 'point' }, 1700, () => { nearby(o.s); snd.card(); }); }
     else if (o.e === 'wiped') banStep({ title: '帳消しスタンプが効いた！', text: `${who}さんの借金 ${fmt(o.v)} が、0になりました。`, art: 'stamp', color: '#b8f27a' }, 2000, () => { nearby(o.s); snd.stamp(); snd.good(); });
     else if (o.e === 'guard') banStep({ title: 'りんごのお守りが光った！', text: `${who}さんは守られました。`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1800, snd.card);
-    else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ move: true, dur: 3800, start: () => { nearby(o.s); cue('star', 7 * (quick() ? 0.5 : 1)); snd.win(); HANABI.start({ level: 1, fast: quick(), calm, col: c.col, cast: s.seats.map((x, i) => ({ char: x.char, win: i === o.s })), title: `${n.name}に一番のり！`, up: snd.up, bang: snd.bang }); }, update: () => {}, end: () => { HANABI.stop(); } }); banStep({ title: `${who}さん、${n.name}にとうちゃく！`, text: `${c.name}「${WORDS.arrive[ch(o.s)]}」\n賞金 ${fmt(o.v)}`, char: ch(o.s), mv: 'jump' }, 2800); }
+    // 目的地に着いた：花火の夜空の上に、お祝い列車・駅名標・紙吹雪（arrive.js）を重ねる
+    else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ move: true, dur: calm ? 3000 : 6400, start: () => { nearby(o.s); cue('star', 9 * (quick() ? 0.5 : 1)); HANABI.start({ level: calm ? 1 : 2, fast: quick(), calm, col: c.col, cast: [], title: '', up: snd.up, bang: snd.bang }); AOARRIVE.start({ name: n.name, who, char: ch(o.s), col: c.col, deep: c.deep, others: s.seats.map(x => x.char).filter((_, i) => i !== o.s), fast: quick(), calm, sfx: { train: snd.train, win: snd.win, pop: snd.pop } }); }, update: () => {}, end: () => { HANABI.stop(); AOARRIVE.stop(); } }); banStep({ title: `${who}さん、${n.name}にとうちゃく！`, text: `${c.name}「${WORDS.arrive[ch(o.s)]}」\n賞金 ${fmt(o.v)}`, char: ch(o.s), mv: 'jump' }, 2800); }
     else if (o.e === 'tanuki') { const from = o.from; step({ dur: 2600, tap: mine(o.s) ? 2 : 1, start: () => { V.tanuki = o.s; nearby(o.s); banner({ title: `影の大王が ${who}さんに！`, text: (from >= 0 ? 'うつされちゃった！\n' : '目的地からいちばん遠いので…\n') + `${c.name}「${WORDS.tanuki[ch(o.s)]}」`, tanuki: true, color: '#a55cff' }); kingShow(false); snd.tanuki(); }, end: () => banner(null) }); }
     else if (o.e === 'kingHome') banStep({ title: '影の大王は 帰っていった', text: `${who}さん、ほっとひと安心。`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1700, () => { V.tanuki = -1; snd.good(); });
     else if (o.e === 'block') banStep(o.k === 'lantern' ? { title: '影よけランタンが光った！', text: `大王は、${who}さんに近よれません。`, art: 'lantern', color: '#ffd45a' } : { title: '青りんごの精が守ってくれた！', text: `大王を追いはらって、精は帰っていきました。`, art: 'fairy', color: '#b8f27a' }, 2000, () => { nearby(o.s); if (o.k === 'fairy') V.fairy = -1; snd.fairy(); });
@@ -857,7 +860,7 @@ let lt = now(); function frame() {
   const playing = screen === 'game' && S();
   V.mine = me; DR.map(g, cam, W, H, playing ? S() : null, playing ? V : { cx: V.cx, cy: V.cy, tok: [], floats: [], dest: -1, opts: null, path: null, mi: TITLE_MI, calm }, t);
   if (screen !== 'game') { g.fillStyle = 'rgba(9,12,44,.5)'; g.fillRect(0, 0, W, H); }
-  if (playing) drawDice(); HANABI.step(dt, f, W, H, t, HAI.who, DR.txt); sparks(dt); if (banArt) banArt(t);
+  if (playing) drawDice(); HANABI.step(dt, f, W, H, t, HAI.who, DR.txt); AOARRIVE.step(dt, f, W, H, t, HAI.who, DR.txt); sparks(dt); if (banArt) banArt(t);
   for (const a of avs) if (a.cv.isConnected) a.draw(t); else a.dead = true; avs = avs.filter(a => !a.dead);
 }
 const TITLE_MI = (new Date().getMonth() + 9) % 12;   // 題名の画面は、今の季節の景色
