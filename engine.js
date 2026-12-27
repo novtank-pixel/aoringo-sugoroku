@@ -5,7 +5,8 @@
 // お金はすべて「万円」の整数。画面の絵や音はここには書かない（S.out に、起きたことを順に入れる）
 (function (root) {
 'use strict';
-const M = root.TMAP, { nodes, stations, props, dist } = M;
+const M = root.TMAP, { nodes, stations, props } = M;
+const WAYX = 31, ways = S => S.cfg.v >= WAYX, dist = (S, from) => ways(S) ? M.distW(from) : M.dist(from);   // 版31：抜け道を足した地図で歩く（前の版で始めた旅は、前の地図のまま）
 
 // ---------- 乱数（種と回数から決まる） ----------
 function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 16; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); h ^= h >>> 16; return h >>> 0; }
@@ -92,7 +93,7 @@ const bonusOf = (S, d) => round((2000 + 250 * Math.min(d, 30)) * yf(S) * (sprint
 // どの端末でも同じ駅になるように、くじの重みは整数だけで計算する（AREA_W＝地域の「足りなさ」を半分きざみで -3〜+3 にした時の重み）
 const DESTX = 25, AREA_N = {}, AREA_W = [3, 5, 9, 16, 27, 47, 81, 140, 243, 421, 729, 1263, 2187]; for (const s of stations) AREA_N[s.area] = (AREA_N[s.area] || 0) + 1;
 function nextDest(S, from) {
-  const d0 = dist(from), far = S.seats.map(p => dist(p.at)), even = S.cfg.v >= DESTX, log = S.dlog || (S.dlog = []);
+  const d0 = dist(S, from), far = S.seats.map(p => dist(S, p.at)), even = S.cfg.v >= DESTX, log = S.dlog || (S.dlog = []);
   let list = even ? stations.filter(s => d0[s.id] >= 1 && far.every(d => d[s.id] >= 1)) : stations.filter(s => d0[s.id] >= 7 && d0[s.id] <= 20 && far.every(d => d[s.id] >= 4));
   if (!list.length) list = stations.filter(s => d0[s.id] >= 5 && far.every(d => d[s.id] >= 1));
   if (!list.length) list = stations.filter(s => d0[s.id] >= 3);
@@ -123,6 +124,7 @@ const fare = (S, k) => round((k === 'air' ? 1500 : 500) * yf(S));
 // カード売り場にならぶカード（駅と年ごとに決まる。大きな町は品ぞろえが多い）
 function shopCards(S, at) {
   if (!nodes[at] || !canShop(S, at)) return []; const st = nodes[at].type === 'v' ? nodes[nodes[at].st] : nodes[at];   // 売り場のマスの品ぞろえは、となりの駅の物
+  if (ways(S) && nodes[at].fine) return CARDS.map((c, i) => i).filter(i => CARDS[i].price >= 6000 && live(S, i)).map(i => [hash(st.name + '/' + S.year + '/' + CARDS[i].key), i]).sort((a, b) => a[0] - b[0]).slice(0, 7).map(x => x[1]).sort((a, b) => CARDS[a].price - CARDS[b].price || a - b);   // 版31：名店は、高いカードだけ
   return CARDS.map((c, i) => i).filter(i => CARDS[i].price > 0 && live(S, i)).map(i => [hash(st.name + '/' + S.year + '/' + CARDS[i].key) / 4294967296 / (wOf(S, i) + 2), i]).sort((a, b) => a[0] - b[0]).slice(0, st.props.length >= 12 ? 10 : 7).map(x => x[1]).sort((a, b) => CARDS[a].price - CARDS[b].price || a - b);
 }
 // お金がたりなくなったら、安い物件から半分の値段で手放す
@@ -187,11 +189,11 @@ const AIRX = 29, airSq = S => S.cfg.v >= AIRX, airList = S => airSq(S) ? M.ports
 // 空港とカード売り場のマス（決まり29から）は、最後の1歩でだけ入れる（止まるだけ。通りぬけや、折り返しには使えない）
 function options(S, from, n) {
   const ends = new Map(); let front = [[from, -1, [from]]]; const others = S.seats.map((p, i) => i === S.turn ? -1 : p.at), hasTan = S.tanuki === S.turn;
-  const meets = path => path.slice(1).some(x => others.includes(x)), port = airSq(S);
+  const meets = path => path.slice(1).some(x => others.includes(x)), port = airSq(S), road = ways(S) ? 'way' : 'next';
   for (let step = 0; step < n; step++) {
     const next = new Map();
     for (const [at, prev, path] of front) {
-      let l = nodes[at].next.filter(x => x !== prev); if (!l.length) l = nodes[at].next;
+      let l = nodes[at][road].filter(x => x !== prev); if (!l.length) l = nodes[at][road];
       for (const x of l) {
         const np = path.concat(x), key = x + ',' + at;
         const old = next.get(key); if (!old || (hasTan && meets(np) && !meets(old[2]))) next.set(key, [x, at, np]);
@@ -211,7 +213,7 @@ function goMove(S, dice) { S.dice = dice; const n = dice.reduce((a, b) => a + b,
 function goFly(S, list, k) { const p = S.seats[S.turn]; S.dice = []; S.opts = list.filter(a => a !== p.at).map(to => ({ to, path: [p.at, to] })); S.fly = k; S.phase = 'move'; S.out.push({ e: 'board', s: S.turn, k }); }
 function useCard(S, idx, x) {
   const i = S.turn, p = S.seats[i], id = p.cards[idx], c = CARDS[id]; if (!c || p.used || c.keep) return false;
-  const foe = c.foe ? S.seats[x] : null, others = [0, 1, 2, 3].filter(k => k !== i), d = dist(S.dest);
+  const foe = c.foe ? S.seats[x] : null, others = [0, 1, 2, 3].filter(k => k !== i), d = dist(S, S.dest);
   if (c.foe && (!foe || x === i)) return false; if (c.num && !(x >= 1 && x <= 6 && Number.isInteger(x))) return false;
   if (c.hand && (x === idx || CARDS[p.cards[x]] == null)) return false;
   if (c.key === 'leaf' && S.tanuki !== i) return false;
@@ -261,7 +263,7 @@ function useCard(S, idx, x) {
 function reach(S, i, at) {
   const p = S.seats[i]; let v = S.bonus; if (p.char === 4) v = round(v * 1.15); if (S.eco > 0) v = round(v * 1.2);
   p.stat.dest++; p.stat.yd++; S.arrivals[at]++; S.out.push({ e: 'arrive', s: i, node: at, v }); pay(S, i, v, 'dest');
-  const d = dist(at), order = [0, 1, 2, 3].filter(k => k !== i).map(k => [d[S.seats[k].at] * 1000 + (1 - rand(S)) * 100, k]).sort((a, b) => b[0] - a[0]);
+  const d = dist(S, at), order = [0, 1, 2, 3].filter(k => k !== i).map(k => [d[S.seats[k].at] * 1000 + (1 - rand(S)) * 100, k]).sort((a, b) => b[0] - a[0]);
   S.tanuki = -1; for (const [, k] of order) if (setKing(S, k, -1)) break;   // いちばん遠い人から順に、つける相手をさがす
   giveFairy(S, i); S.dest = nextDest(S, at); S.out.push({ e: 'dest', node: S.dest });
 }
@@ -296,11 +298,11 @@ const TOWN = [
   [7, (S, i) => { const w = npc(S, i, BAND); note(S, i, `${WHO[w]}の路上ライブ`, 'いっしょに歌って、おひねりをもらいました。', { who: w, tone: 'good', mv: 'sing' }); pay(S, i, amt(S, 8, 20) + round(count(S, i, 'm') * 300 * yf(S)), 'gift'); }],
   [6, (S, i) => { note(S, i, '駅弁を食べすぎた', '名物をぜんぶ食べくらべ。おなかもお財布も、いっぱい…', { tone: 'bad' }); pay(S, i, -amt(S, 3, 8), 'red'); }],
   [7, (S, i) => { note(S, i, '商店街の福引き', 'カランカラン！ カードが当たりました。', { tone: 'good' }); gain(S, i, drawCard(S)); }],
-  [5, (S, i, p) => { const d = dist(p.at), l = stations.filter(s => d[s.id] >= 3 && d[s.id] <= 8 && s.id !== S.dest); if (!l.length) return; const to = pickR(S, l).id; note(S, i, 'まよい道', `気がついたら、${nodes[to].name}駅にいました。`, { tone: 'odd' }); hop(S, i, to); stamp(S, i, to); }],
+  [5, (S, i, p) => { const d = dist(S, p.at), l = stations.filter(s => d[s.id] >= 3 && d[s.id] <= 8 && s.id !== S.dest); if (!l.length) return; const to = pickR(S, l).id; note(S, i, 'まよい道', `気がついたら、${nodes[to].name}駅にいました。`, { tone: 'odd' }); hop(S, i, to); stamp(S, i, to); }],
   [4, (S, i, p) => { note(S, i, 'いい湯だな', '温泉でのんびり。次の番は1回休みですが、「りんごのお守り」をもらいました。', { tone: 'odd' }); p.rest = 1; gain(S, i, CI.charm); }],
   [5, (S, i) => { note(S, i, '親切な駅長さん', '「これを使いなさい」と、二倍汽笛をくれました。', { tone: 'good' }); gain(S, i, CI.two); }],
   [6, (S, i) => ask(S, i, 'box')],
-  [3, (S, i) => { const w = S.seats[i].char === 4 ? 2 : 4, d = dist(S.dest), l = stations.filter(s => d[s.id] >= 2 && d[s.id] <= 5); if (!l.length) return; const to = pickR(S, l).id; note(S, i, `${WHO[w]}の魔法`, `ひとふりで、目的地のそばの${nodes[to].name}駅へ。`, { who: w, tone: 'good', mv: 'point' }); hop(S, i, to); stamp(S, i, to); }],
+  [3, (S, i) => { const w = S.seats[i].char === 4 ? 2 : 4, d = dist(S, S.dest), l = stations.filter(s => d[s.id] >= 2 && d[s.id] <= 5); if (!l.length) return; const to = pickR(S, l).id; note(S, i, `${WHO[w]}の魔法`, `ひとふりで、目的地のそばの${nodes[to].name}駅へ。`, { who: w, tone: 'good', mv: 'point' }); hop(S, i, to); stamp(S, i, to); }],
   [4, (S, i, p) => { const w = p.char === 2 ? 4 : 2; note(S, i, `${WHO[w]}のバザー`, 'おまけに、次の物件が半額になる「はんこ」を押してくれました。', { who: w, tone: 'good', mv: 'wave' }); p.half = true; }],
   [4, (S, i, p) => { const w = p.char === 5 ? 6 : 5; if (rand(S) < 0.5) { note(S, i, `${WHO[w]}と はちあわせ`, 'ぶつかってアイスを落としちゃった。おわびのアイス代をはらいました。', { who: w, tone: 'bad', mv: 'cry' }); pay(S, i, -amt(S, 2, 6), 'red'); } else { note(S, i, `${WHO[w]}と いっしょにおやつ`, 'ごちそうになったうえに、おこづかいまでもらいました。', { who: w, tone: 'good', mv: 'cheer' }); pay(S, i, amt(S, 5, 12), 'gift'); } }],
   [4, (S, i, p) => { const w = p.char === 6 ? 4 : 6; if (S.tanuki === i) { note(S, i, `${WHO[w]}の健康チェック`, '「影の大王を、けんしゅつしました」やさしく追いはらってくれました。', { who: w, tone: 'good' }); kingHome(S); } else { note(S, i, `${WHO[w]}の健康チェック`, '「とても元気です」ごほうびに、おこづかいをくれました。', { who: w, tone: 'good' }); pay(S, i, amt(S, 6, 14), 'gift'); } }],
@@ -421,7 +423,7 @@ function prank(S) {                                  // ついている人の番
   if (r < 0.1 && !big) { const v = amt(S, 3, 10); ev('gift', { v }); pay(S, i, v, 'gift'); return; }
   if (guard(S, i)) return;
   p.stat.prank++;
-  const mine = props.filter(x => S.owner[x.id] === i), d = dist(S.dest);
+  const mine = props.filter(x => S.owner[x.id] === i), d = dist(S, S.dest);
   if (big) { const v = round(ri(S, 20, 45) * 100 * yf(S) * half); ev('big', { v }); pay(S, i, -v, 'prank'); S.tanAge = 0; return; }
   if (r < 0.24 && p.cards.length) { const k = ri(S, 0, p.cards.length - 1), card = p.cards.splice(k, 1)[0]; ev('card', { card }); return; }
   if (r < 0.36 && mine.length) { const x = pickR(S, mine), v = Math.floor(value(S, x.id) / 2); S.owner[x.id] = -1; S.lv[x.id] = 0; ev('sell', { id: x.id, v }); pay(S, i, v, 'sell'); return; }
@@ -473,7 +475,7 @@ function closing(S) {
 }
 function afterSettle(S) {
   if (S.year >= S.cfg.years) { S.phase = 'over'; S.out.push({ e: 'over' }); return; }
-  S.year++; S.mi = 0; S.phase = 'turn'; S.turn = 0; S.bonus = bonusOf(S, dist(S.seats[0].at)[S.dest]); S.out.push({ e: 'month', m: 4, year: S.year }); yearGift(S);
+  S.year++; S.mi = 0; S.phase = 'turn'; S.turn = 0; S.bonus = bonusOf(S, dist(S, S.seats[0].at)[S.dest]); S.out.push({ e: 'month', m: 4, year: S.year }); yearGift(S);
   const p = S.seats[0]; if (p.rest) { p.rest--; S.out.push({ e: 'rest', s: 0 }); advance(S); }
 }
 
@@ -619,7 +621,7 @@ function apply(S, ev) {
 
 // ---------- コンピューター ----------  level 0＝やさしい  1＝ふつう  2＝つよい
 function think(S, i) {
-  const p = S.seats[i], lv = p.away ? 1 : S.cfg.level, d = dist(S.dest), ev = (k, ...a) => [S.q, i, k, ...a], far = d[p.at], here = nodes[p.at];
+  const p = S.seats[i], lv = p.away ? 1 : S.cfg.level, d = dist(S, S.dest), ev = (k, ...a) => [S.q, i, k, ...a], far = d[p.at], here = nodes[p.at];
   const others = [0, 1, 2, 3].filter(k => k !== i);
   if (S.phase === 'turn') {
     if (!p.used && p.cards.length && (lv > 1 || luck(S, 'card') < (lv ? 0.65 : 0.15))) {
@@ -678,7 +680,7 @@ function think(S, i) {
       else if (n.type === 'v') v += lv > 0 && p.cards.length < 4 && p.money > 12000 ? 130 : 10;   // カード売り場のマス：手持ちが少なくて、お金がある時に寄る
       else if (lv > 0) { const free = n.props.filter(x => S.owner[x] === -1 && props[x].price <= p.money); v += lv > 1 ? Math.min(330, free.reduce((a, x) => a + props[x].price * props[x].rate / 3000, 0) + (free.length && free.length === n.props.length && free.reduce((a, x) => a + props[x].price, 0) <= p.money ? 150 : 0)) : Math.min(120, free.length * 40); if (n.shop && !airSq(S)) v += 30; if (!p.stamps[o.to]) v += 40; if (S.fest && S.fest.node === o.to && !S.fest.got[i]) v += 250; }
       if (S.tanuki === i && o.path.slice(1).some(x => S.seats.some((q, k) => k !== i && q.at === x))) v += 260;
-      else if (lv > 1 && S.tanuki >= 0 && S.tanuki !== i && dist(S.seats[S.tanuki].at)[o.to] <= 3) v -= 80;
+      else if (lv > 1 && S.tanuki >= 0 && S.tanuki !== i && dist(S, S.seats[S.tanuki].at)[o.to] <= 3) v -= 80;
       return v + luck(S, 'm' + o.to) * (lv === 0 ? 1000 : lv === 1 ? 240 : 10);
     };
     let best = null, bv = -1e18; for (const o of S.opts) { const v = score(o); if (v > bv) { bv = v; best = o; } }
@@ -715,5 +717,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, routed, flyTo, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, routed, flyTo, ways, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);

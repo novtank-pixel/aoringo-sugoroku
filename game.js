@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 30, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const RULE = 18, SELL = 20, UP = 30, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。版29で、空港とカード売り場を、駅とは別のマスにした（飛行機は空港のマスから空港のマスへ。カードの買い物は売り場のマスで）。みんなで遊ぶ部屋は、作った版の決まりのまま）
+const VER = 31, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const RULE = 18, SELL = 20, UP = 31, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。版29で、空港とカード売り場を、駅とは別のマスにした（飛行機は空港のマスから空港のマスへ。カードの買い物は売り場のマスで）。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -184,7 +184,7 @@ function voyagePlan(p, bd, n) {
   const N = M.nodes, T = M.byName['舞浜'], G = M.byName['夢の国ゲート'], C = M.byName['冒険の入り江'], I = M.isle, kind = { [T]: 'port', [G]: 'dream', [C]: 'dream', [I]: 'isle' }, from = p[bd], place = from === T ? 'city' : from === I ? 'cay' : 'dream';
   let e = bd + 1; while (e < n && N[p[e]].cruise) e++;
   if (kind[p[e]] && p[e] !== from) return [kind[p[e]], false, place];
-  const d = M.dist(p[e]), order = (from === T ? [G, I, C] : from === I ? [T, G, C] : [T, I, G, C]).filter(x => x !== from);
+  const d = DI(p[e]), order = (from === T ? [G, I, C] : from === I ? [T, G, C] : [T, I, G, C]).filter(x => x !== from);
   return [kind[order.reduce((a, b) => d[b] < d[a] ? b : a)], false, place];
 }
 function voyageStep(seat, to, first, from) {   // first＝メニューから。順番待ちの先頭に入れて、すぐ始める
@@ -295,7 +295,7 @@ function show() {
 
 // ---------- 出来事を進める ----------
 const POPS = ['shop', 'hand', 'settle', 'fin', 'menu', 'help', 'ask', 'sure', 'solo', 'tv'];
-function reset() { routeAt = null; room = ROOM.fresh(); pos = 0; pred = []; sentQ = -1; sentN = -1; pick = null; thinkQ = ''; finShown = false; shopHidden = false; clearSteps(); camMode = 'follow'; cam.ready = false; lastPhase = ''; for (const x of POPS) $(x).classList.remove('on'); }
+function reset() { routeAt = null; shinAt = null; room = ROOM.fresh(); pos = 0; pred = []; sentQ = -1; sentN = -1; pick = null; thinkQ = ''; finShown = false; shopHidden = false; clearSteps(); camMode = 'follow'; cam.ready = false; lastPhase = ''; for (const x of POPS) $(x).classList.remove('on'); }
 // 「おまかせ」からもどる合図 [番, 席, 'z']：決まりの版27からは「旅の番（S.q）がいくつの所でもどるか」を合図に持たせる。
 //   コンピューターが代わりにした操作は記録に残らないので、前は「人の操作を待つ所」まで合図が後回しになり、ひとり旅（ほかは全員コンピューター）では、旅のおわりまで戻れなかった。
 //   版27からは、記録を流し直す時も「旅の番がその数になった所」で合図を入れる（どの端末でも、開き直しても、同じ所）。前の版で作った部屋は、前の受け取り方のまま。
@@ -455,7 +455,7 @@ function sync() {
   const k = [s.q, s.phase, s.turn, free, pick, sentQ, late, me, me >= 0 && s.seats[me].away, shopHidden, V.money.join(), V.actor, V.mi, V.year, V.dest, camMode, s.eco, s.fest && s.fest.node, s.seats.map(x => x.away + '' + x.ok + x.cpu).join()].join('|'); if (k === key) return; key = k;
   playersUI();
   const cd = $('cDate'); cd.replaceChildren(el('b', '', String(V.year)), '年目 ', el('b', '', String(MONTHS[V.mi])), '月'); if (V.year === s.cfg.years && V.mi >= 9) cd.append(el('i', 'hot', '2倍')); else if (s.eco) cd.append(el('i', s.eco > 0 ? 'up' : 'down', s.eco > 0 ? '好景気' : '不景気'));
-  const n = M.nodes[V.dest], dd = M.dist(V.dest)[V.tok[V.actor].at]; $('cDest').replaceChildren('目的地 ', el('b', '', n.name), el('small', '', dd ? `あと${dd}マス` : '到着'));
+  const n = M.nodes[V.dest], dd = DI(V.dest)[V.tok[V.actor].at]; $('cDest').replaceChildren('目的地 ', el('b', '', n.name), el('small', '', dd ? `あと${dd}マス` : '到着'));
   $('zAll').classList.toggle('on', camMode === 'all');
   // 「おまかせ」中は、下のらんに「もどって自分で遊ぶ」を出したままにする（演出の間も消さない・作り直さない。作り直すと、押したはずの指が空振りする）
   const say = $('say'), A = $('act'), awayMe = me >= 0 && s.seats[me].away && s.phase !== 'over', keep = awayMe && A.classList.contains('away'); if (!keep) { say.replaceChildren(); A.replaceChildren(); } A.classList.toggle('away', awayMe);
@@ -489,7 +489,7 @@ function sync() {
     }
     else if (s.phase === 'move') {
       if (s.fly && s.fly !== 'shin') { say.append(el('b', '', FLY[s.fly] + 'で ひとっとび'), el('br'), '行き先：' + placeName(pick)); add('sub', '一覧から', destList); if (M.nodes[pick].type === 's') add('sub', '物件を見る', () => stationView(pick)); add('main', 'ここへ飛ぶ', () => play('m', pick)); }
-      else { const sum = s.dice.reduce((a, b) => a + b, 0); say.append(el('b', '', s.fly ? (E.shinExact(s) ? `新幹線で ちょうど${sum}駅先へ` : `新幹線で ${sum}駅まで進めます`) : `${sum}マス進めます`), el('br'), '行き先：' + placeName(pick)); const far = M.dist(s.dest)[p.at]; if (!s.fly && far < sum && !s.opts.some(o => o.to === s.dest)) say.append(el('small', '', `目的地は通りすぎます（ぴったり${far}で到着）`)); add('sub', 'おすすめ', () => { pick = hint(); camMode = 'follow'; }); if (M.nodes[pick].type === 's') add('sub', '物件を見る', () => stationView(pick)); add('main', pick === s.dest ? '目的地へ出発！' : 'ここに進む', () => play('m', pick)); }
+      else { const sum = s.dice.reduce((a, b) => a + b, 0); say.append(el('b', '', s.fly ? (E.shinExact(s) ? `新幹線で ちょうど${sum}駅先へ` : `新幹線で ${sum}駅まで進めます`) : `${sum}マス進めます`), el('br'), '行き先：' + placeName(pick)); const far = DI(s.dest)[p.at]; if (!s.fly && far < sum && !s.opts.some(o => o.to === s.dest)) say.append(el('small', '', `目的地は通りすぎます（ぴったり${far}で到着）`)); add('sub', 'おすすめ', () => { pick = hint(); camMode = 'follow'; }); if (M.nodes[pick].type === 's') add('sub', '物件を見る', () => stationView(pick)); add('main', pick === s.dest ? '目的地へ出発！' : 'ここに進む', () => play('m', pick)); }
     }
     else if (s.phase === 'shop') { if (!shopHidden) { shopView(); say.append('お買い物中'); } else { say.append(here.name + (here.type !== 's' || here.dream ? '' : '駅') + 'にいます'); add('sub', 'お店を見る', () => { shopHidden = false; }); add('main', '番をおわる', () => play('e')); } }
     else if (s.phase === 'pick' || s.phase === 'game') { askView(); say.append(s.phase === 'game' ? 'ミニゲーム中' : 'どれにするか えらんでね'); }
@@ -500,9 +500,9 @@ function sync() {
 }
 const hint = () => { const s = S(), a = E.think(Object.assign({}, s, { cfg: { years: s.cfg.years, level: 2, v: s.cfg.v } }), me); return a ? a[3] : s.opts[0].to; };
 const KIND = { b: '青', r: '赤', c: 'カード', q: 'ふしぎ', g: 'あそび' };
-function placeName(id) { const n = M.nodes[id], s = S(); if (n.type === 's') return n.name + (n.dream ? '' : '駅') + (id === s.dest ? '（目的地）' : ''); if (n.type === 'a' || n.type === 'v') return n.name; const trap = s.traps[id] ? '（影マス！）' : ''; if (n.cruise) return `クルーズ船の${KIND[n.type]}マス`; const d = M.dist(id); let best = null; for (const st of M.stations) if (!best || d[st.id] < d[best.id]) best = st; return `${best.name}の近くの${KIND[n.type]}マス${trap}`; }
+function placeName(id) { const n = M.nodes[id], s = S(); if (n.type === 's') return n.name + (n.dream ? '' : '駅') + (id === s.dest ? '（目的地）' : ''); if (n.type === 'a' || n.type === 'v') return n.name; const trap = s.traps[id] ? '（影マス！）' : ''; if (n.cruise) return `クルーズ船の${KIND[n.type]}マス`; const d = DI(id); let best = null; for (const st of M.stations) if (!best || d[st.id] < d[best.id]) best = st; return `${best.name}の近くの${KIND[n.type]}マス${trap}`; }
 function destList() {                                // 飛ぶ先を、一覧からえらぶ
-  const s = S(), B = $('menuBox'), d = M.dist(s.dest), close = () => $('menu').classList.remove('on'); head(B, '行き先をえらぶ', '目的地に近い順です');
+  const s = S(), B = $('menuBox'), d = DI(s.dest), close = () => $('menu').classList.remove('on'); head(B, '行き先をえらぶ', '目的地に近い順です');
   const list = el('div', 'two'); for (const o of s.opts.slice().sort((a, b) => d[a.to] - d[b.to] || a.to - b.to)) { const n = M.nodes[o.to], it = el('div', 'item'), sp = el('span', '', n.name); it.style.setProperty('--c', o.to === s.dest ? '#ff5f8d' : '#8fd3ff'); sp.append(el('i', '', `${n.area}・${o.to === s.dest ? '目的地！' : `目的地まで ${d[o.to]}マス`}`)); it.append(sp, btn('main', 'ここ', () => { pick = o.to; key = ''; close(); })); list.append(it); } B.append(list);
   const r = el('div', 'row sticky'); r.append(btn('sub', 'とじる', close)); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
 }
@@ -648,10 +648,11 @@ function owned(i) {
   const r = el('div', 'row sticky'); if (i === me) r.append(btn('sub', 'スタンプ帳', stampView)); r.append(btn('main', 'とじる', close)); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
 }
 function stationView(id) {
-  const s = S(), st = M.nodes[id], B = $('menuBox'), sq = E.airSq(s), flags = [st.area, sq ? (st.mart != null ? 'となりにカード売り場' : '') : st.shop ? 'カード売り場' : '', sq ? (st.port != null ? 'となりに空港' : '') : st.air ? '空港' : '', st.shin ? '新幹線' : ''].filter(Boolean).join('・'); head(B, `${st.name}${st.dream ? '' : '駅'}`, `${flags}\n目的地まで ${M.dist(s.dest)[id]}マス${me >= 0 ? (s.seats[me].stamps[id] ? '　スタンプ済み' : '　スタンプまだ') : ''}`);
+  const s = S(), st = M.nodes[id], B = $('menuBox'), sq = E.airSq(s), flags = [st.area, sq ? (st.mart != null ? 'となりにカード売り場' : '') : st.shop ? 'カード売り場' : '', sq ? (st.port != null ? 'となりに空港' : '') : st.air ? '空港' : '', st.shin ? '新幹線' : ''].filter(Boolean).join('・'); head(B, `${st.name}${st.dream ? '' : '駅'}`, `${flags}\n目的地まで ${DI(s.dest)[id]}マス${me >= 0 ? (s.seats[me].stamps[id] ? '　スタンプ済み' : '　スタンプまだ') : ''}`);
   if (s.fest && s.fest.node === id) B.append(el('p', 'c hot', s.fest.kind === 'm' ? `青りんごのライブ開催中（あと${s.fest.left}か月）` : `夢のパレード開催中（あと${s.fest.left}か月）`));
   const list = el('div', 'two'); for (const x of st.props) { const pr = M.props[x], o = s.owner[x]; list.append(propRow(pr, el('b', '', o >= 0 ? label(o) + 'さん' : money(pr.price)), o >= 0 ? DR.COL[o] : null, s, me)); } B.append(list);
   if (sq ? st.mart != null : st.shop) B.append(el('h3', '', sq ? 'となりの売り場で 売っているカード' : '売っているカード'), el('p', '', E.shopCards(s, sq ? st.mart : id).map(c => E.CARDS[c].name).join('、')));
+  if (st.shin && E.shinExact(s)) B.append(el('h3', '', '新幹線で 行ける駅（数字＝さいころの目）'), shinList(id), btn('sub', '新幹線の路線図を見る', () => { $('menu').classList.remove('on'); showShin(id); }));
   if (sq && st.port != null && E.routed(s)) { const l = M.routes[st.port], pn = M.nodes[st.port].name; B.append(el('h3', '', `となりの${pn}から 飛べる空港　${l.length}か所`), el('p', '', l.map(x => M.nodes[x].name.replace('空港', '')).join('、')), btn('sub', '路線を地図で見る', () => { $('menu').classList.remove('on'); showRoutes(st.port); toast(`${pn}から 飛べる空港（地図をタップで とじる）`); })); }
   const close = () => $('menu').classList.remove('on'), go = me >= 0 && s.turn === me && s.phase === 'move' && !s.seats[me].away && !busy() && s.opts && s.opts.some(o => o.to === id);   // 自分の番の行き先なら、ここからそのまま進める
   const r = el('div', 'row sticky'); r.append(btn(go ? 'sub' : 'main', 'とじる', close)); if (go) r.append(btn('main', id === s.dest ? '目的地へ出発！' : s.fly && s.fly !== 'shin' ? 'ここへ飛ぶ' : 'ここに進む', () => { close(); pick = id; play('m', id); })); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
@@ -895,8 +896,14 @@ $('lShare').addEventListener('click', async () => { snd.tap(); const url = locat
 
 // ---------- メニュー・ひとこと・説明・地図の操作 ----------
 for (const id of ['menu', 'help', 'hand']) $(id).addEventListener('click', e => { if (e.target === $(id)) $(id).classList.remove('on'); });
+const DI = id => { const s = S(); return s && E.ways(s) ? M.distW(id) : M.dist(id); };   // いまの旅の地図での歩数（版31から抜け道をふくむ）
+let shinAt = null;                                  // 新幹線の路線図を出している時の、もとの駅（版31。-1＝もとの駅なし・null＝出していない）
+const showShin = id => { routeAt = null; shinAt = id; const l = id >= 0 ? [id, ...[1, 2, 3, 4, 5, 6].flatMap(n => M.shinExact(id, n).map(o => o.to))] : M.stations.filter(x => x.shin).map(x => x.id); manual = fit(l, 96, baseZ()); camMode = 'manual'; key = ''; toast(id >= 0 ? `${M.nodes[id].name}駅から 行ける駅（数字＝さいころの目）` : '新幹線の路線図（駅をタップで 行ける駅）'); };
+const hideShin = () => { shinAt = null; $('toast').classList.remove('on'); camMode = 'follow'; key = ''; };
+// 新幹線で行ける駅を、さいころの目ごとに並べる（駅の説明と、乗る前の確認の窓）
+const shinList = id => { const box = el('div', 'shinlist'); for (let n = 1; n <= 6; n++) { const r = el('p', ''); r.append(el('b', '', String(n)), el('span', '', M.shinExact(id, n).map(o => M.nodes[o.to].name + (o.to === S().dest ? '（目的地）' : '')).join('・'))); box.append(r); } return box; };
 let routeAt = null;                                 // 地図に路線を出している空港（版30。出していない時は null）
-const showRoutes = id => { routeAt = id; manual = fit([id, ...M.routes[id]], 96, baseZ()); camMode = 'manual'; key = ''; };
+const showRoutes = id => { shinAt = null; routeAt = id; manual = fit([id, ...M.routes[id]], 96, baseZ()); camMode = 'manual'; key = ''; };
 const lookAt = id => { const n = M.nodes[id]; manual = { x: n.x, y: n.y, z: baseZ() * 0.8 }; camMode = 'manual'; key = ''; };
 // 新幹線や飛行機に乗る前の確認：お金がかかるので、どうなるかを見せてから乗る
 function rideSure(kind) {
@@ -904,6 +911,7 @@ function rideSure(kind) {
   head(B, shin ? '新幹線に乗りますか？' : '飛行機に乗りますか？', `料金は ${money(v)} です`);
   const why = el('p', 'c'); const exact = shin && E.shinExact(s), sq = !shin && E.airSq(s); why.append(exact ? 'さいころを1つ振って、出た目の数' : shin ? 'さいころを1つ振って、出た目の数だけ' : sq ? '行き先の空港を選んで、' : '空港のある駅の中から、', el('br'), exact ? 'ちょうど先の新幹線の駅へ進みます。' : shin ? '先の新幹線の駅まで進めます。' : sq ? '空港のマスまで飛びます。' : '行き先を選んで飛べます。'); if (sq) why.append(el('br'), el('small', '', '（駅へは、次の番に さいころで進みます）')); if (exact) why.append(el('br'), el('small', '', '（とちゅうの駅では おりられません）')); B.append(why);
   if (sq && E.routed(s)) { const l = E.flyTo(s, p.at), box = el('div', 'stamps routes'); for (const x of l) box.append(el('span', x === M.nodes[s.dest].port ? 'on' : '', M.nodes[x].name.replace('空港', ''))); B.append(el('h3', '', `ここから飛べる空港　${l.length}か所`), box); }   // 版30：お金をはらう前に、飛べる先を見せる
+  if (exact) B.append(el('h3', '', 'さいころの目と 行ける駅'), shinList(p.at));   // 版31：お金をはらう前に、行ける駅を見せる
   const m = el('p', 'c tags'); m.append(el('em', '', `持ち金 ${money(p.money)}`), el('em', '', `乗ったあと ${money(p.money - v)}`)); B.append(m);
   const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(btn('sub', 'やめる', close), btn('main', shin ? '乗る' : '飛ぶ', () => { close(); play(shin ? 'x' : 'f'); })); B.append(r); $('sure').classList.add('on');
 }
@@ -925,7 +933,8 @@ function help() { const B = $('helpBox'); head(B, 'あそびかた'); WORDS.howt
 $('bMenu').addEventListener('click', () => { snd.tap(); menu(); });
 $('cDest').addEventListener('click', () => { snd.tap(); lookAt(V.dest); });
 $('zAll').addEventListener('click', () => { snd.tap(); camMode = camMode === 'all' ? 'follow' : 'all'; key = ''; });
-$('zMe').addEventListener('click', () => { snd.tap(); routeAt = null; camMode = 'follow'; key = ''; });
+$('zShin').addEventListener('click', () => { snd.tap(); if (shinAt != null) { hideShin(); return; } const at = V.tok[me] ? V.tok[me].at : -1; showShin(at >= 0 && M.nodes[at].shin ? at : -1); });
+$('zMe').addEventListener('click', () => { snd.tap(); routeAt = null; shinAt = null; camMode = 'follow'; key = ''; });
 $('zSay').addEventListener('click', () => { snd.tap(); const B = $('menuBox'), m = el('div', 'menu'); head(B, 'ひとこと'); WORDS.stamps.forEach((t, i) => m.append(btn('sub', t, () => { $('menu').classList.remove('on'); if (link.local) stamp(['M', P.id, i]); else act(['M', P.id, i], false); }))); const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(btn('main', 'とじる', () => $('menu').classList.remove('on'))); B.append(m, r); $('menu').classList.add('on'); });
 const pts = new Map(); let drag = null;
 cv.addEventListener('pointerdown', e => { if (screen !== 'game') return; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* なし */ } pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, z: cam.z, moved: false }; else if (pts.size === 2) { const [a, b] = [...pts.values()]; drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]), cx: cam.x, cy: cam.y, z: cam.z, moved: true }; } });
@@ -945,15 +954,16 @@ const up = e => {
     pick = opt.id; pickAt = now(); snd.tap(); key = ''; return;
   }
   if (routeAt != null && E.routed(s)) { const a = near([routeAt, ...M.routes[routeAt]].map(i => M.nodes[i]), bd * 0.5); snd.tap(); if (a) sideView(a.id); else { routeAt = null; camMode = 'follow'; key = ''; } return; }   // 路線を出している時：路線の空港をタップ＝その空港の説明／ほかの所をタップ＝線を消して、もとの地図へ
+  if (shinAt != null) { const a = near(M.stations.filter(x => x.shin), bd * 0.6); snd.tap(); if (a && a.id !== shinAt) showShin(a.id); else hideShin(); return; }   // 路線図を出している時：駅をタップ＝その駅から行ける所／ほかの所をタップ＝とじる
   const st = near(M.stations, bd), sd = E.airSq(s) ? near(M.ports.concat(M.marts).map(i => M.nodes[i]), bd * 0.7) : null;
   if (sd && (!st || Math.hypot(sd.x - wx, sd.y - wy) < Math.hypot(st.x - wx, st.y - wy))) { snd.tap(); sideView(sd.id); }   // 空港・カード売り場のマスをタップ＝そのマスの説明（版29）
   else if (st) { snd.tap(); stationView(st.id); }
 };
 function sideView(id) {                              // 空港のマス・カード売り場のマスの説明（版29）
-  const s = S(), n = M.nodes[id], B = $('menuBox'), at = M.nodes[n.st]; head(B, n.name, `${n.area}・${at.name}${at.dream ? '' : '駅'}のとなり\n目的地まで ${M.dist(s.dest)[id]}マス`);
+  const s = S(), n = M.nodes[id], B = $('menuBox'), at = M.nodes[n.st]; head(B, n.name, `${n.area}・${at.name}${at.dream ? '' : '駅'}のとなり\n目的地まで ${DI(s.dest)[id]}マス`);
   if (n.type === 'a') { B.append(el('p', 'c', `ぴったり止まると、次の番から\n飛行機に乗れます（料金 ${money(E.fare(s, 'air'))}）。\n飛ぶ先も 空港のマスです。\n駅へは、さいころで進みます。`));
-    if (E.routed(s)) { const l = M.routes[id], d = M.dist(s.dest), box = el('div', 'stamps routes'); for (const x of l) box.append(el('span', x === M.nodes[s.dest].port ? 'on' : '', M.nodes[x].name.replace('空港', ''))); B.append(el('h3', '', `ここから飛べる空港　${l.length}か所`), box, el('p', 'c', (l.includes(M.nodes[s.dest].port) ? '赤い印は、目的地のとなりの空港です。\n' : '') + '路線のない空港へは、乗りつぎで行けます。')); } }
-  else B.append(el('p', 'c', 'ぴったり止まると、\nカードを買ったり 売ったりできます。'), el('h3', '', '売っているカード'), el('p', '', E.shopCards(s, id).map(c => E.CARDS[c].name).join('、')));
+    if (E.routed(s)) { const l = M.routes[id], d = DI(s.dest), box = el('div', 'stamps routes'); for (const x of l) box.append(el('span', x === M.nodes[s.dest].port ? 'on' : '', M.nodes[x].name.replace('空港', ''))); B.append(el('h3', '', `ここから飛べる空港　${l.length}か所`), box, el('p', 'c', (l.includes(M.nodes[s.dest].port) ? '赤い印は、目的地のとなりの空港です。\n' : '') + '路線のない空港へは、乗りつぎで行けます。')); } }
+  else B.append(el('p', 'c', (E.ways(s) && n.fine ? 'ここは 名店です。高いカードが そろっています。\n' : '') + 'ぴったり止まると、\nカードを買ったり 売ったりできます。'), el('h3', '', '売っているカード'), el('p', '', E.shopCards(s, id).map(c => E.CARDS[c].name).join('、')));
   const close = () => $('menu').classList.remove('on'), r = el('div', 'row sticky'); if (n.type === 'a' && E.routed(s)) { r.append(btn('sub', 'とじる', close), btn('main', '地図で見る', () => { close(); showRoutes(id); toast(`${n.name}から 飛べる空港（地図をタップで とじる）`); })); } else r.append(btn('main', 'とじる', close)); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
 }
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -975,6 +985,7 @@ let lt = now(); function frame() {
   g.setTransform(D, 0, 0, D, 0, 0); f.setTransform(D, 0, 0, D, 0, 0); f.clearRect(0, 0, W, H);
   const playing = screen === 'game' && S();
   if (playing) { const s = S(), at = s.seats[s.turn] ? s.seats[s.turn].at : -1, flying = s.phase === 'move' && s.fly === 'air' && E.routed(s) && M.nodes[at].type === 'a' && !busy(); if (flying) routeAt = null; V.routes = !E.routed(s) ? null : routeAt != null ? routeAt : flying ? at : null; V.routeTo = V.routes != null ? M.routes[V.routes] : null; }   // 版30：空港の路線を地図に出す（見たい空港を選んだ時と、飛ぶ先を選んでいる間）
+  if (playing) { const s = S(), p = s.seats[s.turn], riding = s.phase === 'move' && s.fly === 'shin' && p && !busy(); if (riding) shinAt = null; V.shin = riding ? { from: p.at, max: s.dice[0] } : shinAt != null ? { from: shinAt, max: 6 } : null; $('zShin').classList.toggle('on', shinAt != null); }   // 版31：新幹線の路線図（ボタンを押した時と、新幹線の行き先を選んでいる間）
   V.mine = me; DR.map(g, cam, W, H, playing ? S() : null, playing ? V : { cx: V.cx, cy: V.cy, tok: [], floats: [], dest: -1, opts: null, path: null, mi: TITLE_MI, calm }, t);
   if (screen !== 'game') { g.fillStyle = 'rgba(9,12,44,.5)'; g.fillRect(0, 0, W, H); }
   if (playing) drawDice(); HANABI.step(dt, f, W, H, t, HAI.who, DR.txt); AOARRIVE.step(dt, f, W, H, t, HAI.who, DR.txt); sparks(dt); if (banArt) banArt(t);

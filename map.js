@@ -487,6 +487,75 @@ for (const [sn, name, x, y] of PORT) if (!side(sn, 'a', name, x, y, 'port', port
 for (const [sn, x, y] of MART) if (!side(sn, 'v', sn + 'のカード売り場', x, y, 'mart', marts, martLinks).shop) throw new Error('カード売り場の駅でない ' + sn);
 if (ports.length !== stations.filter(s => s.air).length || marts.length !== stations.filter(s => s.shop).length) throw new Error('空港か売り場の数が合わない');
 const sides = ports.concat(marts);
+// ---------- 抜け道 ----------  決まりの版31からの旅で使う。前からあるマスどうしを短い線で結び、1つの駅に2通り以上の目で着けるようにする
+// 新しいマスは足さず、前の版の next も変えない（前の版で始めた旅が、そのまま流し直せる）。新しい決まりでは、next に抜け道を足した way を使う
+// 稚内・輪島・佐渡などの僻地と、名店のある駅には足さない（ぴったりの目でだけ着く駅として残す）。書き方は「駅」か「線のはし/線のはし/何番目のマス」
+const WAY = `東京/横浜/1 東京/甲府/1
+松山 今治
+京都 大阪
+熊本/阿蘇/1 阿蘇/由布院/1
+北九州 福岡
+宇都宮 郡山/宇都宮/1
+福井 鯖江
+箱根 河口湖
+富山 白川郷/金沢/1
+高松/徳島/1 高松/琴平/1
+青森/八戸/1 弘前/秋田/1
+豊橋/名古屋/2 名古屋/鈴鹿/1
+火山の島/西部の鉱山町/1 火山の島/お城の広場/1
+札幌/小樽/1 札幌/登別/1
+岡山 姫路/鳥取/1
+敦賀/三方五湖/1 三方五湖/小浜/1
+おもちゃの街/おとぎの森/1 おとぎの森/お城の広場/1
+旭川/網走/1 富良野/帯広/1
+諏訪/松本/1 松本/高山/1
+和歌山 白浜/和歌山/1
+津和野/山口/1 山口/下関/1
+熊本 佐賀/長崎/1
+秋田/酒田/2 酒田/山形/1
+松江 出雲
+大野 池田/鯖江/1
+城崎温泉 天橋立
+静岡 静岡/浜松/2
+彦根 彦根/大津/2
+会津若松/新潟/3 新潟/上越/1
+尾道 松江/倉敷/2
+未来の港/砂漠の宮殿/1 砂漠の宮殿/ランタンの塔/1
+小樽/函館/4 登別/函館/3
+加賀温泉 丸岡
+高千穂/宮崎/3 大分/宮崎/3
+仙台/山形/1 仙台/郡山/1
+上越/黒部/2 黒部/富山/1
+水戸/成田/2 成田/東京/2
+鈴鹿 伊勢
+松山/高知/2 四万十/高知/3
+神戸 姫路
+冒険の入り江/夢の国ゲート/1 夢の国ゲート/お城の広場/1
+前橋 日光/前橋/1
+北九州/大分/3 由布院/大分/1
+佐賀 佐賀/長崎/2
+鯖江 越前海岸/敦賀/1
+弘前/秋田/3 盛岡/秋田/2
+熊野 熊野/白浜/2
+郡山/宇都宮/1 いわき/水戸/1
+丸岡 金沢/勝山/3
+宇和島 松山/宇和島/1
+上越 上越/長野/2
+横浜 河口湖
+大阪 和歌山/高野山/1
+成田/東京/2 東京/舞浜/1
+小浜 高浜
+津和野 出雲/津和野/3
+東京/甲府/3 河口湖/甲府/1
+城崎温泉/鳥取/2 鳥取/松江/1
+尾道 尾道/広島/2
+名古屋 岐阜
+大野 大野/白川郷/2
+さいたま さいたま/前橋/2`;
+const wayLinks = []; for (const n of nodes) n.way = n.next.slice();
+for (const line of WAY.split('\n')) { const [p, q] = line.split(' '), a = at(p), b = at(q); if (a == null || b == null || a === b || nodes[a].way.includes(b)) throw new Error('抜け道の書き方 ' + line); nodes[a].way.push(b); nodes[b].way.push(a); wayLinks.push([a, b, nodes[a].dream ? 2 : 0]); }
+// 名店（版31）：高いカードがそろう売り場。ぴったりの目でないと着けない駅のとなりにだけある
+for (const n of ['釧路', '盛岡', '鹿児島', '那覇', 'ひみつの島']) nodes[nodes[byName[n]].mart].fine = true;
 // 空港の路線（版30）：その空港から飛べる空港。実際の定期便に近づけた（季節だけの便は入れていない。名古屋は中部と小牧、大阪は伊丹・関西・神戸、宮古は下地島もまとめた）。片方に書けば、行きと帰りの両方に入る
 const ROUTE = {
   '稚内': '札幌 東京', '釧路': '札幌 東京 大阪',
@@ -507,15 +576,15 @@ for (const k in ROUTE) for (const t of ROUTE[k].split(' ')) { const a = nodes[by
 for (const a of ports) { routes[a].sort((x, y) => x - y); if (routes[a].length < 2) throw new Error('路線が少ない ' + nodes[a].name); }
 { const seen = new Set([ports[0]]), q = [ports[0]]; for (let i = 0; i < q.length; i++) for (const b of routes[q[i]]) if (!seen.has(b)) { seen.add(b); q.push(b); } if (seen.size !== ports.length) throw new Error('路線でつながらない空港がある'); }
 // ある場所から、すべてのマスまでの歩数（空港とカード売り場のマスは、となりの駅から1歩）
-const dcache = new Map();
-function dist(from) {
-  let d = dcache.get(from); if (d) return d; d = new Array(nodes.length).fill(999); d[from] = 0; const q = [from];
-  for (let i = 0; i < q.length; i++) for (const n of nodes[q[i]].next) if (d[n] > d[q[i]] + 1) { d[n] = d[q[i]] + 1; q.push(n); }
+const dcache = { next: new Map(), way: new Map() }, dist = from => steps(from, 'next'), distW = from => steps(from, 'way');   // distW＝抜け道もふくめた歩数（版31から）
+function steps(from, key) {
+  const dc = dcache[key]; let d = dc.get(from); if (d) return d; d = new Array(nodes.length).fill(999); d[from] = 0; const q = [from];
+  for (let i = 0; i < q.length; i++) for (const n of nodes[q[i]][key]) if (d[n] > d[q[i]] + 1) { d[n] = d[q[i]] + 1; q.push(n); }
   for (const a of sides) if (d[a] > d[nodes[a].st] + 1) d[a] = d[nodes[a].st] + 1;
-  dcache.set(from, d); return d;
+  dc.set(from, d); return d;
 }
 if (dist(0).some(v => v > 900)) throw new Error('つながっていないマスがある');
 const unflat = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
 const dense = (poly, step) => { const out = []; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step)); for (let k = 0; k < n; k++) out.push(proj(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n)); }); return out; };
-root.TMAP = { nodes, stations, props, links, byName, dist, proj, CAT, AREAS, areas, WHO, shinNext, shinLinks, shinReach, shinExact, airports: stations.filter(s => s.air).map(s => s.id), routes, routeLinks, ports, portLinks, marts, martLinks, marks: MARK, land: LANDXY.map(unflat), lake: unflat(LAKEXY), far: FARXY.map(unflat), fuji: (() => { const q = ['甲府', '河口湖', '箱根', '静岡'].map(n => nodes[byName[n]]); return [q.reduce((a, n) => a + n.x, 0) / 4 - 8, q.reduce((a, n) => a + n.y, 0) / 4 + 72]; })(), dream: dense(DLAND, 0.5), dreamAt: proj(...dl(0, 0)), isle: byName['ひみつの島'], resort: Array.from({ length: 120 }, (_, i) => { const a = i * 3, c = Math.max(0, Math.cos((a - 20) * Math.PI / 180)); return proj(...dl(a, 238 + 160 * c * c)); }), CRUISE, cruise: [byName['舞浜'], ...nodes.filter(n => n.cruise).map(n => n.id), byName['夢の国ゲート']] };
+root.TMAP = { nodes, stations, props, links, byName, dist, distW, wayLinks, proj, CAT, AREAS, areas, WHO, shinNext, shinLinks, shinReach, shinExact, airports: stations.filter(s => s.air).map(s => s.id), routes, routeLinks, ports, portLinks, marts, martLinks, marks: MARK, land: LANDXY.map(unflat), lake: unflat(LAKEXY), far: FARXY.map(unflat), fuji: (() => { const q = ['甲府', '河口湖', '箱根', '静岡'].map(n => nodes[byName[n]]); return [q.reduce((a, n) => a + n.x, 0) / 4 - 8, q.reduce((a, n) => a + n.y, 0) / 4 + 72]; })(), dream: dense(DLAND, 0.5), dreamAt: proj(...dl(0, 0)), isle: byName['ひみつの島'], resort: Array.from({ length: 120 }, (_, i) => { const a = i * 3, c = Math.max(0, Math.cos((a - 20) * Math.PI / 180)); return proj(...dl(a, 238 + 160 * c * c)); }), CRUISE, cruise: [byName['舞浜'], ...nodes.filter(n => n.cruise).map(n => n.id), byName['夢の国ゲート']] };
 })(typeof window !== 'undefined' ? window : globalThis);
