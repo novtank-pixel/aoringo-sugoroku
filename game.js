@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 28, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const RULE = 18, SELL = 20, UP = 27, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。みんなで遊ぶ部屋は、作った版の決まりのまま）
+const VER = 29, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const RULE = 18, SELL = 20, UP = 29, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。版29で、空港とカード売り場を、駅とは別のマスにした（飛行機は空港のマスから空港のマスへ。カードの買い物は売り場のマスで）。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -65,10 +65,14 @@ const snd = {
   minus: () => { [63, 62, 61].forEach((n, i) => tone(hz(n), 0.2, 0.08, i * 0.2, 'sawtooth', hz(n - 0.6))); tone(hz(60), 0.7, 0.09, 0.6, 'sawtooth', hz(54)); drum(0.14, 0.6); },
   card: () => { [72, 74, 76, 79, 81, 84, 86, 88, 91].forEach((n, i) => tone(hz(n), 0.35, 0.06, i * 0.032, 'sine')); hiss(0.45, 0.04, 0.2, 7000, 9000); },
   buy: () => { hiss(0.07, 0.14, 0, 2500, 2500, 'bandpass'); tone(hz(96), 0.35, 0.08, 0.07, 'sine'); tone(hz(100), 0.45, 0.08, 0.13, 'sine'); coins(3, 0.035, 0.18); drum(0.14); },
-  mono: () => fanfare(3, () => { for (const [n, at, len] of [[67, 0, 0.16], [72, 0.18, 0.16], [76, 0.36, 0.16], [79, 0.54, 0.36], [76, 0.94, 0.18], [79, 1.14, 1.1]]) { horn(n, len, 0.07, at); drum(0.16, at); } horn(84, 1.1, 0.05, 1.14); cymbal(0.09, 1.14, 1.3); coins(12, 0.04, 1.2); }),
+  // 独占・買い占めのお祝い：「パン・パ・カ・パーン！」のあと、もうひと声（笠井さんの希望。自作のふし）
+  mono: () => fanfare(3.4, () => { const ch = (l, at, len, v) => l.forEach((n, k) => horn(n, len, v * (k ? 0.75 : 1), at)); roll(0.3, 0.07);
+    for (const [at, len] of [[0.3, 0.1], [0.44, 0.08], [0.56, 0.08]]) { ch([67, 72, 76], at, len, 0.032); drum(0.12, at); }
+    ch([72, 76, 79, 84], 0.7, 1.2, 0.03); drum(0.16, 0.7); cymbal(0.1, 0.7, 1.5); chime([96, 100, 103, 108], 0.09, 0.05, 0.95);
+    roll(0.4, 0.05, 1.5); for (const [n, at] of [[79, 1.95], [84, 2.08], [88, 2.21]]) { horn(n, 0.11, 0.045, at); drum(0.1, at); } ch([84, 88, 91], 2.34, 0.85, 0.032); drum(0.14, 2.34); cymbal(0.09, 2.34, 1.1); coins(10, 0.035, 2.4); }),
   dest: () => fanfare(2.2, () => { roll(0.8, 0.09); for (const n of [72, 76, 79]) { horn(n, 0.16, 0.04, 0.85); horn(n + 5, 0.9, 0.04, 1.05); } drum(0.25, 0.85); drum(0.25, 1.05); cymbal(0.09, 1.05, 1.0); }),
   tanuki: () => fanfare(3.2, () => { AOBGM.duck(0); tone(55, 2.2, 0.22, 0, 'sawtooth', 41); tone(82, 2.2, 0.14, 0, 'square', 61); hiss(1.8, 0.11, 0, 90, 700, 'lowpass'); for (const t of [0.15, 0.55, 0.95]) drum(0.3, t); for (const [n, at, len] of [[57, 1.2, 0.22], [56, 1.45, 0.22], [52, 1.7, 1.1]]) { horn(n, len, 0.09, at); horn(n + 6, len, 0.04, at); } cymbal(0.1, 1.7, 1.3); drum(0.3, 1.7); }),
-  win: () => fanfare(2.8, () => { roll(0.45, 0.07); for (const [n, at, len] of [[72, 0.45, 0.13], [72, 0.6, 0.13], [72, 0.75, 0.13], [72, 0.9, 0.38], [68, 1.3, 0.34], [70, 1.66, 0.34], [72, 2.02, 0.2], [70, 2.24, 0.1], [72, 2.36, 0.8]]) { horn(n, len, 0.055, at); horn(n + 4, len, 0.035, at); horn(n + 7, len, 0.035, at); drum(0.13, at); } cymbal(0.09, 2.36, 1.2); }),
+  win: () => fanfare(2.8, () => { roll(0.45, 0.07); for (const [n, at, len] of [[67, 0.45, 0.13], [72, 0.6, 0.13], [76, 0.75, 0.13], [79, 0.9, 0.3], [77, 1.26, 0.15], [79, 1.43, 0.15], [81, 1.6, 0.3], [79, 1.96, 0.14], [84, 2.14, 1.0]]) { horn(n, len, 0.055, at); horn(n + 4, len, 0.035, at); horn(n + 7, len, 0.035, at); drum(0.13, at); } cymbal(0.09, 2.14, 1.3); }),
   news: () => fanfare(1.6, () => chime([76, 80, 83, 88], 0.2, 0.09)),
   fly: () => { tone(220, 1.1, 0.07, 0, 'sine', 1800); tone(226, 1.1, 0.04, 0.03, 'triangle', 1850); hiss(1.2, 0.09, 0, 400, 6000, 'bandpass'); seq([88, 91, 96], 0.07, 0.05, 'sine', 1.0); },
   turn: () => { toot(0.13, 0.038); toot(0.5, 0.038, 0.2); },   // 自分の番が来た合図：軽い汽笛「ポッ・ポー」（笠井さんの希望）
@@ -82,6 +86,10 @@ const snd = {
   splash: () => { hiss(0.34, 0.05, 0, 1900, 500, 'lowpass'); hiss(0.1, 0.035, 0.03, 5200); },
   magic: () => { for (let i = 0; i < 14; i++) tone(hz(72 + i * 2 + (i % 3)), 0.3, 0.06, i * 0.045, 'sine'); hiss(0.8, 0.05, 0, 5000, 10000); chime([96], 0, 0.08, 0.65); },
   shin: () => fanfare(1.7, () => { hiss(1.6, 0.22, 0, 500, 5200, 'bandpass'); tone(180, 1.5, 0.1, 0, 'sawtooth', 640); for (const n of [81, 85]) tone(hz(n), 0.45, 0.08, 0, 'square'); }),
+  // ロケット花火：導火線のパチパチ → ヒュ〜ンと飛び出す → ドーンとはじける
+  fuse: () => { for (let i = 0; i < 15; i++) hiss(0.05, 0.05 + (i % 3) * 0.025, i * 0.08, 5000 + (i % 4) * 900); tone(1500, 1.2, 0.012, 0, 'sine', 2600); },
+  launch: () => fanfare(2.6, () => { tone(90, 0.5, 0.16, 0, 'sawtooth', 40); hiss(0.35, 0.3, 0, 900, 300, 'bandpass'); tone(420, 1.5, 0.09, 0.05, 'sine', 3200); tone(428, 1.5, 0.05, 0.07, 'triangle', 3300); hiss(2.4, 0.16, 0, 500, 5200, 'bandpass'); tone(3200, 1.0, 0.05, 1.55, 'sine', 900); }),
+  bang: () => fanfare(1.5, () => { tone(140, 0.6, 0.2, 0, 'sine', 36); hiss(0.5, 0.14, 0, 1800, 300, 'bandpass'); for (let i = 0; i < 16; i++) hiss(0.04, 0.035, 0.18 + i * 0.05 + (i % 3) * 0.012, 5000 + (i % 5) * 700); chime([84, 88, 91, 96], 0.07, 0.06, 0.12); tone(300, 0.18, 0.1, 0.75, 'sine', 90); }),
   jet: () => fanfare(2, () => { hiss(2.0, 0.24, 0, 300, 7000, 'bandpass'); tone(110, 1.9, 0.12, 0, 'sawtooth', 880); chime([79, 84, 88], 0.12, 0.08, 1.4); }),
   ship: () => fanfare(1.8, () => { for (const [at, d] of [[0, 0.9], [1.0, 0.45]]) { tone(hz(45), d, 0.13, at, 'sawtooth'); tone(hz(52), d, 0.07, at, 'square'); tone(hz(33), d, 0.1, at, 'triangle'); } hiss(1.4, 0.03, 0, 600, 600, 'lowpass'); }),
   good: () => seq([79, 84, 88], 0.08, 0.09, 'triangle'),
@@ -193,9 +201,20 @@ function arriveFirst(out) {
   let c = a + 1; while (c < out.length && out[c].e === 'money' && out[c].why === 'dest' && out[c].s === who) c++;          // 到着と、その賞金
   return [...out.slice(0, b), ...out.slice(a, c), ...out.slice(b, a), ...out.slice(c)];
 }
+// ロケット花火で飛ぶ：火がつく → ぶっ飛ぶ（画面がコマを追いかける）→ 行き先の空で花火がはじけて、落ちてくる
+const scr = q => [V.cx + (q.x - cam.x) * cam.z, V.cy + (q.y - (q.lift || 0) - cam.y) * cam.z];
+function trail(i, n) { const q = V.tok[i], [x, y] = scr(q), d = q.dir || 1, z = Math.max(0.6, Math.min(1.6, cam.z)); for (let k = 0; k < (calm ? 1 : n); k++) bits.push({ x: x - d * 16 * z + (Math.random() - 0.5) * 10, y: y + 6 * z + Math.random() * 12, vx: -d * (120 + Math.random() * 200), vy: 80 + Math.random() * 160, c: Math.random() < 0.5 ? '#ffe27a' : Math.random() < 0.5 ? '#ff9a4a' : '#fff', l: 0.45 + Math.random() * 0.35 }); }
+function bangAt(i) { const [x, y] = scr(V.tok[i]), n = calm ? 14 : 46; for (const [k, c] of [[1, '#ffe27a'], [0.6, '#ff8fb1'], [0.3, '#8fd3ff']]) for (let j = 0; j < n; j++) { const a = j / n * TAU + k, v = (0.8 + Math.random() * 0.3) * Math.min(W, H) * 0.42 * k; bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, c, l: 1.2 }); } }
+function rocketSteps(i, to, who) {
+  const b = M.nodes[to];
+  step({ move: true, dur: 1300, start: () => { nearby(i); snd.fuse(); toast('ロケット花火に 火がついた！'); const q = V.tok[i]; q.from = { x: q.x, y: q.y }; q.moving = true; q.ride = 'rocket'; q.fire = false; q.dir = b.x >= q.x ? 1 : -1; }, update: u => { const q = V.tok[i]; q.fire = u > 0.6; q.x = q.from.x + (u > 0.6 ? Math.sin(u * 120) * 2.5 : 0); if (u > 0.6) trail(i, 2); } });
+  step({ move: true, dur: 2600, start: () => { snd.launch(); toast(`${who}さん、ぶっ飛ぶぞ！`); }, update: u => { const q = V.tok[i], e = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u); q.fire = true; q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 170 + u * 90; manual = { x: q.x, y: q.y - q.lift * 0.45, z: baseZ() * (1 - 0.42 * Math.sin(u * Math.PI)) }; camMode = 'manual'; trail(i, 3); } });   // 画面は少し引いて、飛んでいくコマを追いかける
+  step({ move: true, dur: 1200, start: () => { const q = V.tok[i]; camMode = 'follow'; q.x = b.x; q.y = b.y; q.lift = 90; bangAt(i); q.ride = null; q.fire = false; snd.bang(); toast(`${who}さんは ${b.name}${b.type === 's' && !b.dream ? '駅' : ''}に 落ちてきた！`); }, update: u => { const q = V.tok[i]; q.lift = u < 0.7 ? 90 * (1 - (u / 0.7) * (u / 0.7)) : Math.sin((u - 0.7) / 0.3 * Math.PI) * 12; }, end: () => { const q = V.tok[i]; q.moving = false; q.lift = 0; q.ride = null; q.fire = false; } });
+}
 // 起きたことを、順番に絵と音にする
 function show() {
   const s = S(); if (!s) return; me = mySeat(); const mine = i => i >= 0 && i === me && !s.seats[i].away, ch = i => s.seats[i].char, pn = id => M.props[id].name, sn = id => M.nodes[id].name;
+  let flyCard = -1;   // 直前に使ったカード（ロケット花火で飛ぶ時の演出を分ける）
   for (const o of arriveFirst(s.out)) {
     const c = o.s != null ? CAST[ch(o.s)] : null, who = o.s != null ? label(o.s) : ''; tapWait = mine(o.s) || mine(o.to) || (o.e === 'takeover' && mine(o.from)) ? 2 : o.s == null || o.e === 'arrive' || o.e === 'tanuki' ? 1 : 0;
     if (o.e === 'begin') banStep({ title: '出発進行！', text: `${s.cfg.years}年の旅がはじまります。\nみんな、福井駅からスタートです。`, char: ch(0), mv: 'wave' }, 2600, () => { snd.whistle(); });
@@ -205,13 +224,15 @@ function show() {
     else if (o.e === 'walk') { const p = o.path, n = p.length - 1; if (!n) continue; const bd = p.findIndex((id, i) => i < n && !M.nodes[id].cruise && M.nodes[p[i + 1]].cruise); if (bd >= 0 && !s.seats[o.s].cpu && !s.seats[o.s].away && voyageFresh(s)) voyageStep(o.s, ...voyagePlan(p, bd, n)); let last = 0, horn = false; step({ move: true, dur: Math.min(3200, 190 * n), skip: false, start: () => { nearby(o.s); V.path = p; V.tok[o.s].moving = true; }, update: u => { const f = u * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); q.lift = Math.sin(v * Math.PI) * 9; q.ride = a.cruise || b.cruise ? 'ship' : null; if (q.ride && !horn) { horn = true; snd.ship(); } if (Math.floor(f) > last) { last = Math.floor(f); snd.step(last); } }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.lift = 0; q.moving = false; q.ride = rideAt(p[n]); V.path = null; } }); }
     else if (o.e === 'ride') { const p = o.path, n = p.length - 1; if (!n) continue; step({ move: true, dur: Math.min(2600, 800 + 420 * n), skip: false, start: () => { nearby(o.s); snd.shin(); V.path = p; const q = V.tok[o.s]; q.moving = true; q.ride = 'train'; }, update: u => { const e = u * u * (3 - 2 * u), f = e * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.moving = false; q.ride = null; V.path = null; } }); }
     else if (o.e === 'board') step({ dur: 500, start: () => { nearby(o.s); toast(o.k === 'gate' ? 'どこでも改札がひらいた！' : `${who}さんは 飛行機に乗ります`); } });
+    else if (o.e === 'fly' && !o.k && flyCard === E.CI.rocket) { flyCard = -1; rocketSteps(o.s, o.to, who); }
+    else if (o.e === 'port') step({ dur: 1000, start: () => { nearby(o.s); toast(mine(o.s) ? `${M.nodes[o.node].name}に つきました。次の番から 飛行機に乗れます` : `${who}さんは ${M.nodes[o.node].name}に つきました`); } });
     else if (o.e === 'fly') { const kind = o.k === 'air' || o.k === 'sky' ? 'plane' : o.k === 'gate' ? null : 'balloon'; step({ move: true, dur: kind === 'plane' ? 2000 : 1500, start: () => { nearby(o.s); (kind === 'plane' ? snd.jet : o.k === 'gate' ? snd.magic : snd.fly)(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; q.ride = kind; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 130; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; q.ride = null; } }); }
     else if (o.e === 'swap') step({ move: true, dur: 1300, start: () => { nearby(o.s); snd.fly(); for (const i of [o.s, o.to]) V.tok[i].from = { x: V.tok[i].x, y: V.tok[i].y }; }, update: u => { for (const [i, j] of [[o.s, o.to], [o.to, o.s]]) { const q = V.tok[i], b = V.tok[j].from; q.x = mix(q.from.x, b.x, u); q.y = mix(q.from.y, b.y, u); q.lift = Math.sin(u * Math.PI) * 90; } }, end: () => { for (const i of [o.s, o.to]) V.tok[i].lift = 0; } });
     else if (o.e === 'money') { const why = o.why, v = o.v; if (!v) continue; step({ dur: why === 'blue' || why === 'red' ? (mine(o.s) ? 350 : 900) : why === 'give' || why === 'news' ? 140 : 450, start: () => { V.money[o.s] += v; floatAt(o.s, (v >= 0 ? '+' : '') + money(v), v >= 0 ? '#8ff0ff' : '#ff9db4'); if (['blue', 'mallet', 'gift', 'hat', 'rally', 'lot'].includes(why)) { if (v >= 10000) snd.bigplus(); else if (v > 0) snd.plus(); else snd.minus(); } else if (why === 'red') snd.minus(); else if (why === 'fare') { snd.buy(); toast(`運賃 ${fmt(-v)} をはらいました`); } if (why === 'full') toast('カードが持ちきれないので、お金になりました'); key = ''; } }); if (mine(o.s) && (why === 'blue' || why === 'red')) banStep(v >= 0 ? { title: '青マス！', text: `${fmt(v)} もらいました。`, char: ch(o.s), mv: 'cheer', color: '#6fc8ff' } : { title: '赤マス…', text: `${fmt(-v)} はらいました。`, char: ch(o.s), mv: 'cry', color: '#ff8fa8' }, 1300); }
     else if (o.e === 'blue' || o.e === 'red' || o.e === 'full' || o.e === 'ask') continue;
     else if (o.e === 'gone') banStep({ title: `「${E.CARDS[o.card].name}」は なくなりました`, text: `このカードは、ゲームからなくなりました。\n${who}さんには、かわりに ${fmt(o.gain)}が入ります。`, color: '#8fd3ff' }, 2600, () => { V.money[o.s] += o.gain; snd.news(); });
     else if (o.e === 'card') { const d = E.CARDS[o.card]; if (mine(o.s)) banStep({ title: `「${d.name}」を手に入れた`, text: d.desc, color: '#ffc93c', card: true }, 2000, snd.card); else step({ dur: 800, start: () => { toast(`${who}さんは カードを手に入れた`); snd.card(); } }); }
-    else if (o.e === 'use') { const d = E.CARDS[o.card]; banStep({ title: `${who}さんの「${d.name}」`, text: o.to >= 0 ? `相手：${label(o.to)}さん` : d.desc, color: '#ffc93c', char: ch(o.s), mv: 'point' }, 1700, () => { nearby(o.s); snd.card(); }); }
+    else if (o.e === 'use') { const d = E.CARDS[o.card]; flyCard = o.card; banStep({ title: `${who}さんの「${d.name}」`, text: o.to >= 0 ? `相手：${label(o.to)}さん` : d.desc, color: '#ffc93c', char: ch(o.s), mv: 'point' }, 1700, () => { nearby(o.s); snd.card(); }); }
     else if (o.e === 'wiped') banStep({ title: '帳消しスタンプが効いた！', text: `${who}さんの借金 ${fmt(o.v)} が、0になりました。`, art: 'stamp', color: '#b8f27a' }, 2000, () => { nearby(o.s); snd.stamp(); snd.good(); });
     else if (o.e === 'guard') banStep({ title: 'りんごのお守りが光った！', text: `${who}さんは守られました。`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1800, snd.card);
     // 目的地に着いた：花火の夜空の上に、お祝い列車・駅名標・紙吹雪（arrive.js）を重ねる
@@ -463,23 +484,23 @@ function sync() {
       say.append(el('b', '', 'あなたの番！ '), el('span', 'nb', p.slow ? 'のろのろ亀で、今回は1か2です' : p.used ? 'さいころを振ろう' : 'さいころか、カードを選んでね'));
       add('sub', `カード ${p.cards.length}まい`, handView, !p.cards.length);
       if (here.shin) add('sub ride', `新幹線 ${money(E.fare(s, 'shin'))}`, () => rideSure('shin'), p.money < E.fare(s, 'shin'));
-      if (here.air) add('sub ride', `飛行機 ${money(E.fare(s, 'air'))}`, () => rideSure('air'), p.money < E.fare(s, 'air'));
+      if (E.canFly(s, p.at)) add('sub ride', `飛行機 ${money(E.fare(s, 'air'))}`, () => rideSure('air'), p.money < E.fare(s, 'air'));
       add('main', 'さいころを振る', () => play('r'));
     }
     else if (s.phase === 'move') {
       if (s.fly && s.fly !== 'shin') { say.append(el('b', '', FLY[s.fly] + 'で ひとっとび'), el('br'), '行き先：' + placeName(pick)); add('sub', '一覧から', destList); if (M.nodes[pick].type === 's') add('sub', '物件を見る', () => stationView(pick)); add('main', 'ここへ飛ぶ', () => play('m', pick)); }
       else { const sum = s.dice.reduce((a, b) => a + b, 0); say.append(el('b', '', s.fly ? (E.shinExact(s) ? `新幹線で ちょうど${sum}駅先へ` : `新幹線で ${sum}駅まで進めます`) : `${sum}マス進めます`), el('br'), '行き先：' + placeName(pick)); const far = M.dist(s.dest)[p.at]; if (!s.fly && far < sum && !s.opts.some(o => o.to === s.dest)) say.append(el('small', '', `目的地は通りすぎます（ぴったり${far}で到着）`)); add('sub', 'おすすめ', () => { pick = hint(); camMode = 'follow'; }); if (M.nodes[pick].type === 's') add('sub', '物件を見る', () => stationView(pick)); add('main', pick === s.dest ? '目的地へ出発！' : 'ここに進む', () => play('m', pick)); }
     }
-    else if (s.phase === 'shop') { if (!shopHidden) { shopView(); say.append('お買い物中'); } else { say.append(here.name + (here.dream ? '' : '駅') + 'にいます'); add('sub', 'お店を見る', () => { shopHidden = false; }); add('main', '番をおわる', () => play('e')); } }
+    else if (s.phase === 'shop') { if (!shopHidden) { shopView(); say.append('お買い物中'); } else { say.append(here.name + (here.type !== 's' || here.dream ? '' : '駅') + 'にいます'); add('sub', 'お店を見る', () => { shopHidden = false; }); add('main', '番をおわる', () => play('e')); } }
     else if (s.phase === 'pick' || s.phase === 'game') { askView(); say.append(s.phase === 'game' ? 'ミニゲーム中' : 'どれにするか えらんでね'); }
     return;
   }
   say.append(el('b', '', label(s.turn) + 'さんの番'), s.phase === 'pick' ? '（えらんでいます）' : s.phase === 'game' ? '（ミニゲーム中）' : '…');
   if (late && me >= 0 && !isAuto(s.turn)) add('sub', label(s.turn) + 'さんを おまかせに', () => act([0, s.turn, 'a'], false));
 }
-const hint = () => { const s = S(), a = E.think(Object.assign({}, s, { cfg: { years: s.cfg.years, level: 2 } }), me); return a ? a[3] : s.opts[0].to; };
+const hint = () => { const s = S(), a = E.think(Object.assign({}, s, { cfg: { years: s.cfg.years, level: 2, v: s.cfg.v } }), me); return a ? a[3] : s.opts[0].to; };
 const KIND = { b: '青', r: '赤', c: 'カード', q: 'ふしぎ', g: 'あそび' };
-function placeName(id) { const n = M.nodes[id], s = S(); if (n.type === 's') return n.name + (n.dream ? '' : '駅') + (id === s.dest ? '（目的地）' : ''); const trap = s.traps[id] ? '（影マス！）' : ''; if (n.cruise) return `クルーズ船の${KIND[n.type]}マス`; const d = M.dist(id); let best = null; for (const st of M.stations) if (!best || d[st.id] < d[best.id]) best = st; return `${best.name}の近くの${KIND[n.type]}マス${trap}`; }
+function placeName(id) { const n = M.nodes[id], s = S(); if (n.type === 's') return n.name + (n.dream ? '' : '駅') + (id === s.dest ? '（目的地）' : ''); if (n.type === 'a' || n.type === 'v') return n.name; const trap = s.traps[id] ? '（影マス！）' : ''; if (n.cruise) return `クルーズ船の${KIND[n.type]}マス`; const d = M.dist(id); let best = null; for (const st of M.stations) if (!best || d[st.id] < d[best.id]) best = st; return `${best.name}の近くの${KIND[n.type]}マス${trap}`; }
 function destList() {                                // 飛ぶ先を、一覧からえらぶ
   const s = S(), B = $('menuBox'), d = M.dist(s.dest), close = () => $('menu').classList.remove('on'); head(B, '行き先をえらぶ', '目的地に近い順です');
   const list = el('div', 'two'); for (const o of s.opts.slice().sort((a, b) => d[a.to] - d[b.to] || a.to - b.to)) { const n = M.nodes[o.to], it = el('div', 'item'), sp = el('span', '', n.name); it.style.setProperty('--c', o.to === s.dest ? '#ff5f8d' : '#8fd3ff'); sp.append(el('i', '', `${n.area}・${o.to === s.dest ? '目的地！' : `目的地まで ${d[o.to]}マス`}`)); it.append(sp, btn('main', 'ここ', () => { pick = o.to; key = ''; close(); })); list.append(it); } B.append(list);
@@ -551,9 +572,9 @@ function buyUpStep() {   // 1つ買えたのを見とどけてから、次の「
 function shopView() {
   const s = S(), p = s.seats[me], st = M.nodes[p.at], B = $('shopBox'), top = B.scrollTop, same = $('shop').classList.contains('on'), max = E.handMax(p);
   const tags = [p.free ? 'ただ券' : p.half ? '半額はんこ' : '', p.reform ? 'リフォーム券' : '', s.eco < 0 ? '不景気で2割引' : ''].filter(Boolean);
-  head(B, `${st.name}${st.dream ? '' : '駅'}の物件`, `持っているお金 ${fmt(p.money)}`); if (tags.length) { const t = el('p', 'c tags'); tags.forEach(x => t.append(el('em', '', x))); B.append(t); }
+  const martSq = st.type === 'v'; head(B, martSq ? st.name : `${st.name}${st.dream ? '' : '駅'}の物件`, `持っているお金 ${fmt(p.money)}`); if (tags.length) { const t = el('p', 'c tags'); tags.forEach(x => t.append(el('em', '', x))); B.append(t); }
   const left = st.props.filter(x => s.owner[x] !== me), others = st.props.some(x => s.owner[x] >= 0 && s.owner[x] !== me);
-  B.append(el('p', 'c', E.mono(s, p.at) === me ? '独占中！ この駅の収益は2倍です' : others ? 'ほかの人の物件もあります' : `あと${left.length}つで独占（収益2倍）`));
+  if (!martSq) B.append(el('p', 'c', E.mono(s, p.at) === me ? '独占中！ この駅の収益は2倍です' : others ? 'ほかの人の物件もあります' : `あと${left.length}つで独占（収益2倍）`));
   const plan = buyUpPlan(s), nb = plan.ids.length;
   if (buyUp) B.append(el('p', 'c pot', 'まとめて買っています…'));
   else if (nb >= 2 && plan.total <= p.money) {   // 2つ以上のこっていて、ぜんぶ買えるお金がある時だけ出す。押すと、その場で一度たしかめる
@@ -574,7 +595,7 @@ function shopView() {
     list.append(propRow(pr, right, o >= 0 ? DR.COL[o] : null, s, me));
   }
   B.append(list);
-  if (st.shop) {
+  if (E.canShop(s, p.at)) {
     const have = new Map(), full = p.cards.length >= max; p.cards.forEach(c => have.set(c, (have.get(c) || 0) + 1));
     B.append(el('h3', '', `カード売り場${p.char === 2 ? '　みにぃは半額！' : ''}`));
     const sell = canSell(), mine = el('div', 'mycards'), tip = sell ? '名前をタップすると、効果が見られます\n半額で売ることもできます' : 'カードの名前をタップすると、効果が見られます', note = el('p', 'c', have.size ? tip : 'まだカードを持っていません'), chips = el('div', 'chips'), deal = el('div', 'row deal');
@@ -627,10 +648,10 @@ function owned(i) {
   const r = el('div', 'row sticky'); if (i === me) r.append(btn('sub', 'スタンプ帳', stampView)); r.append(btn('main', 'とじる', close)); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
 }
 function stationView(id) {
-  const s = S(), st = M.nodes[id], B = $('menuBox'), flags = [st.area, st.shop ? 'カード売り場' : '', st.air ? '空港' : '', st.shin ? '新幹線' : ''].filter(Boolean).join('・'); head(B, `${st.name}${st.dream ? '' : '駅'}`, `${flags}\n目的地まで ${M.dist(s.dest)[id]}マス${me >= 0 ? (s.seats[me].stamps[id] ? '　スタンプ済み' : '　スタンプまだ') : ''}`);
+  const s = S(), st = M.nodes[id], B = $('menuBox'), sq = E.airSq(s), flags = [st.area, sq ? (st.mart != null ? 'となりにカード売り場' : '') : st.shop ? 'カード売り場' : '', sq ? (st.port != null ? 'となりに空港' : '') : st.air ? '空港' : '', st.shin ? '新幹線' : ''].filter(Boolean).join('・'); head(B, `${st.name}${st.dream ? '' : '駅'}`, `${flags}\n目的地まで ${M.dist(s.dest)[id]}マス${me >= 0 ? (s.seats[me].stamps[id] ? '　スタンプ済み' : '　スタンプまだ') : ''}`);
   if (s.fest && s.fest.node === id) B.append(el('p', 'c hot', s.fest.kind === 'm' ? `青りんごのライブ開催中（あと${s.fest.left}か月）` : `夢のパレード開催中（あと${s.fest.left}か月）`));
   const list = el('div', 'two'); for (const x of st.props) { const pr = M.props[x], o = s.owner[x]; list.append(propRow(pr, el('b', '', o >= 0 ? label(o) + 'さん' : money(pr.price)), o >= 0 ? DR.COL[o] : null, s, me)); } B.append(list);
-  if (st.shop) B.append(el('h3', '', '売っているカード'), el('p', '', E.shopCards(s, id).map(c => E.CARDS[c].name).join('、')));
+  if (sq ? st.mart != null : st.shop) B.append(el('h3', '', sq ? 'となりの売り場で 売っているカード' : '売っているカード'), el('p', '', E.shopCards(s, sq ? st.mart : id).map(c => E.CARDS[c].name).join('、')));
   const close = () => $('menu').classList.remove('on'), go = me >= 0 && s.turn === me && s.phase === 'move' && !s.seats[me].away && !busy() && s.opts && s.opts.some(o => o.to === id);   // 自分の番の行き先なら、ここからそのまま進める
   const r = el('div', 'row sticky'); r.append(btn(go ? 'sub' : 'main', 'とじる', close)); if (go) r.append(btn('main', id === s.dest ? '目的地へ出発！' : s.fly && s.fly !== 'shin' ? 'ここへ飛ぶ' : 'ここに進む', () => { close(); pick = id; play('m', id); })); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
 }
@@ -878,7 +899,7 @@ const lookAt = id => { const n = M.nodes[id]; manual = { x: n.x, y: n.y, z: base
 function rideSure(kind) {
   const B = $('sureBox'), s = S(), p = s.seats[me], v = E.fare(s, kind), shin = kind === 'shin', close = () => $('sure').classList.remove('on');
   head(B, shin ? '新幹線に乗りますか？' : '飛行機に乗りますか？', `料金は ${money(v)} です`);
-  const why = el('p', 'c'); const exact = shin && E.shinExact(s); why.append(exact ? 'さいころを1つ振って、出た目の数' : shin ? 'さいころを1つ振って、出た目の数だけ' : '空港のある駅の中から、', el('br'), exact ? 'ちょうど先の新幹線の駅へ進みます。' : shin ? '先の新幹線の駅まで進めます。' : '行き先を選んで飛べます。'); if (exact) why.append(el('br'), el('small', '', '（とちゅうの駅では おりられません）')); B.append(why);
+  const why = el('p', 'c'); const exact = shin && E.shinExact(s), sq = !shin && E.airSq(s); why.append(exact ? 'さいころを1つ振って、出た目の数' : shin ? 'さいころを1つ振って、出た目の数だけ' : sq ? '行き先の空港を選んで、' : '空港のある駅の中から、', el('br'), exact ? 'ちょうど先の新幹線の駅へ進みます。' : shin ? '先の新幹線の駅まで進めます。' : sq ? '空港のマスまで飛びます。' : '行き先を選んで飛べます。'); if (sq) why.append(el('br'), el('small', '', '（駅へは、次の番に さいころで進みます）')); if (exact) why.append(el('br'), el('small', '', '（とちゅうの駅では おりられません）')); B.append(why);
   const m = el('p', 'c tags'); m.append(el('em', '', `持ち金 ${money(p.money)}`), el('em', '', `乗ったあと ${money(p.money - v)}`)); B.append(m);
   const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(btn('sub', 'やめる', close), btn('main', shin ? '乗る' : '飛ぶ', () => { close(); play(shin ? 'x' : 'f'); })); B.append(r); $('sure').classList.add('on');
 }
@@ -919,8 +940,16 @@ const up = e => {
     if (opt.id === pick && now() - pickAt > 300 && s.phase === 'move' && !s.seats[me].away) { snd.tap(); play('m', pick); return; }
     pick = opt.id; pickAt = now(); snd.tap(); key = ''; return;
   }
-  const st = near(M.stations, bd); if (st) { snd.tap(); stationView(st.id); }
+  const st = near(M.stations, bd), sd = E.airSq(s) ? near(M.ports.concat(M.marts).map(i => M.nodes[i]), bd * 0.7) : null;
+  if (sd && (!st || Math.hypot(sd.x - wx, sd.y - wy) < Math.hypot(st.x - wx, st.y - wy))) { snd.tap(); sideView(sd.id); }   // 空港・カード売り場のマスをタップ＝そのマスの説明（版29）
+  else if (st) { snd.tap(); stationView(st.id); }
 };
+function sideView(id) {                              // 空港のマス・カード売り場のマスの説明（版29）
+  const s = S(), n = M.nodes[id], B = $('menuBox'), at = M.nodes[n.st]; head(B, n.name, `${n.area}・${at.name}${at.dream ? '' : '駅'}のとなり\n目的地まで ${M.dist(s.dest)[id]}マス`);
+  if (n.type === 'a') B.append(el('p', 'c', `ぴったり止まると、次の番から\n飛行機に乗れます（料金 ${money(E.fare(s, 'air'))}）。\n飛ぶ先も 空港のマスです。\n駅へは、さいころで進みます。`));
+  else B.append(el('p', 'c', 'ぴったり止まると、\nカードを買ったり 売ったりできます。'), el('h3', '', '売っているカード'), el('p', '', E.shopCards(s, id).map(c => E.CARDS[c].name).join('、')));
+  const close = () => $('menu').classList.remove('on'), r = el('div', 'row sticky'); r.append(btn('main', 'とじる', close)); B.append(r); $('menu').classList.add('on'); B.scrollTop = 0;
+}
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 addEventListener('pointerdown', e => { if (e.target === document.body || e.target === $('game')) skipStep(); });
 

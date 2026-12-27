@@ -260,8 +260,10 @@ function dreamLand(g, t) {
   for (const st of M.stations) if (st.dream && DREAMBG[st.name]) { g.save(); g.translate(st.x, st.y); g.globalAlpha = 0.93; DREAMBG[st.name](g, t); g.restore(); }
   resortLine(g, t);
 }
-function rail(g, t) {
+function rail(g, t, air) {
   g.lineCap = 'round';
+  if (air) for (const [a, b] of M.portLinks) { const p = M.nodes[a], q = M.nodes[b]; g.strokeStyle = '#1a2a52'; g.lineWidth = 10; line(g, p.x, p.y, q.x, q.y); g.strokeStyle = '#8fd8ff'; g.lineWidth = 5; line(g, p.x, p.y, q.x, q.y); }   // 駅から空港への道（空色）
+  if (air) for (const [a, b] of M.martLinks) { const p = M.nodes[a], q = M.nodes[b]; g.strokeStyle = '#4a2a10'; g.lineWidth = 10; line(g, p.x, p.y, q.x, q.y); g.strokeStyle = '#ffc93c'; g.lineWidth = 5; line(g, p.x, p.y, q.x, q.y); }   // 駅からカード売り場への道（山吹色）
   for (const [a, b] of M.shinLinks) { const p = M.nodes[a], q = M.nodes[b]; g.strokeStyle = 'rgba(120,205,255,.3)'; g.lineWidth = 15; line(g, p.x, p.y, q.x, q.y); }   // 新幹線の光の帯
   for (const [a, b, kind] of M.links) {
     const p = M.nodes[a], q = M.nodes[b];
@@ -357,6 +359,30 @@ function square(g, n, t, trap) {
   else if (n.type === 'g') { g.fillStyle = '#fff36a'; star(g, x, y, 9, Math.sin(t * 2 + n.id) * 0.3); }
   if (trap) { glow(g, '#a55cff', x, y, 30 + Math.sin(t * 5) * 4, 0.8); g.fillStyle = 'rgba(20,6,40,.9)'; circ(g, x, y, 16); g.fillStyle = '#ffe9a8'; poly(g, x - 9, y - 4, x - 2, y - 1, x - 8, y + 3); poly(g, x + 9, y - 4, x + 2, y - 1, x + 8, y + 3); }
 }
+// 空港のマス：四角い空色の札に、白い飛行機（決まりの版29からの旅で出る。その前の版の旅では、駅に空港の印がつく）
+let PORTS = true;
+function port(g, n, t) {
+  const { x, y } = n, R = 13; g.fillStyle = 'rgba(0,0,0,.3)'; rr(g, x - R, y - R + 3, R * 2, R * 2, 7); g.fill();
+  const q = g.createLinearGradient(0, y - R, 0, y + R); q.addColorStop(0, '#8fd8ff'); q.addColorStop(1, '#2a6fd6'); g.fillStyle = q; rr(g, x - R, y - R, R * 2, R * 2, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.4; g.stroke();
+  g.save(); g.translate(x, y + Math.sin(t * 2 + n.id) * 0.8); g.rotate(-0.6); g.scale(1.6, 1.6); g.fillStyle = '#fff'; rr(g, -5.5, -1.4, 11, 2.8, 1.4); g.fill(); poly(g, -1.5, 0, 1.8, 0, -1.5, 5.5, -3.5, 5.5); poly(g, -1.5, 0, 1.8, 0, -1.5, -5.5, -3.5, -5.5); poly(g, -5.5, 0, -3.8, 0, -5.3, 2.6, -6.3, 2.6); poly(g, -5.5, 0, -3.8, 0, -5.3, -2.6, -6.3, -2.6); g.restore();
+}
+// カード売り場のマス：赤と白のひさしがついた、小さな売店（カードのマス＝黄色い丸と、見分けがつくように）
+function mart(g, n, t) {
+  const { x, y } = n, R = 13; g.fillStyle = 'rgba(0,0,0,.3)'; rr(g, x - R, y - R + 3, R * 2, R * 2, 6); g.fill();
+  g.save(); rr(g, x - R, y - R, R * 2, R * 2, 6); g.clip(); g.fillStyle = '#fff8e6'; g.fillRect(x - R, y - R, R * 2, R * 2); g.fillStyle = '#8a5a2a'; g.fillRect(x - R, y + R - 5, R * 2, 5);
+  for (let i = 0; i < 5; i++) { g.fillStyle = i % 2 ? '#fff' : '#ff4d6d'; g.fillRect(x - R + i * 5.2, y - R, 5.2, 8); g.beginPath(); g.arc(x - R + i * 5.2 + 2.6, y - R + 8, 2.6, 0, Math.PI); g.fill(); }
+  g.restore(); rr(g, x - R, y - R, R * 2, R * 2, 6); g.strokeStyle = '#fff'; g.lineWidth = 2.4; g.stroke();
+  for (const [dx, a, c, d] of [[-3.2, -0.22, '#ffd34a', '#ff6b8b'], [3.6, 0.14, '#5aa8ff', '#fff']]) { g.save(); g.translate(x + dx * 0.9, y + 3.8); g.rotate(a); g.scale(0.9, 0.9); g.fillStyle = 'rgba(60,30,0,.3)'; rr(g, -4, -5.4, 9, 12, 2); g.fill(); g.fillStyle = c; rr(g, -4.5, -6, 9, 12, 2); g.fill(); g.fillStyle = d; circ(g, 0, 0, 2.2); g.restore(); }
+}
+// ロケット花火（コマがつかまって飛ぶ）。dir＝飛ぶ向き（右が1）、fire＝火をふいている
+function rocket(g, x, y, z, t, dir, fire) {
+  g.save(); g.translate(x, y - 20 * z); g.scale(z * (dir < 0 ? -1 : 1), z); g.rotate(0.95); g.translate(0, -6);
+  g.strokeStyle = '#c9a26a'; g.lineWidth = 3; g.lineCap = 'round'; line(g, 0, 12, 0, 70);
+  if (fire) { const f = 0.8 + 0.3 * Math.sin(t * 40); g.fillStyle = 'rgba(255,150,50,.92)'; poly(g, -8, 23, 8, 23, 0, 23 + 50 * f); g.fillStyle = '#fff6b0'; poly(g, -4.5, 23, 4.5, 23, 0, 23 + 28 * f); }
+  else { g.fillStyle = '#fff36a'; star(g, 0, 28 + Math.sin(t * 30) * 2, 5 + Math.sin(t * 22) * 1.5, t * 6); }
+  g.fillStyle = '#ff4d6d'; rr(g, -9, -22, 18, 46, 5); g.fill(); g.fillStyle = '#fff'; g.fillRect(-9, -8, 18, 6); g.fillStyle = '#ffe27a'; g.fillRect(-9, 6, 18, 5); g.fillStyle = '#3fa9ff'; poly(g, -11, -22, 11, -22, 0, -44);
+  g.restore();
+}
 function badge(g, x, y, col, draw) { g.fillStyle = 'rgba(0,0,0,.3)'; circ(g, x, y + 1.5, 8); g.fillStyle = col; circ(g, x, y, 8); g.save(); g.translate(x, y); draw(); g.restore(); }
 // 駅の大きさ：2＝大都市（物件13件から）／1＝都市（7件から。新幹線の駅は6件から）／0＝地方
 const cityOf = st => st.dream ? 0 : st.props.length >= 13 ? 2 : st.props.length >= 7 || (st.shin && st.props.length >= 6) ? 1 : 0;
@@ -401,8 +427,8 @@ function station(g, st, S, z, t) {
   }
   if (mono >= 0 && st.name !== 'お城の広場') { const cy = st.dream ? -10 : [0, -7, -21][big]; g.fillStyle = '#ffe27a'; poly(g, x - 9, y - 24 + cy, x - 11, y - 36 + cy, x - 5, y - 30 + cy, x, y - 39 + cy, x + 5, y - 30 + cy, x + 11, y - 36 + cy, x + 9, y - 24 + cy); }
   const k = st.props.length, gap = Math.min(8, 40 / Math.max(1, k - 1)), dot = Math.min(3.4, gap * 0.55); own.forEach((o, i) => { g.fillStyle = o >= 0 ? COL[o] : 'rgba(255,255,255,.35)'; circ(g, x + (i - (k - 1) / 2) * gap, y + 19, dot); });
-  if (st.shop) badge(g, x + 21 + big * 4, y - 16 - big * 2, '#ffc93c', () => { g.rotate(-0.2); g.fillStyle = '#7a4a10'; rr(g, -3, -4.5, 6, 9, 1.4); g.fill(); });
-  if (st.air) badge(g, x - 21 - big * 4, y - 16 - big * 2, '#8fd3ff', () => { g.rotate(-0.5); g.fillStyle = '#16305a'; rr(g, -5.5, -1.3, 11, 2.6, 1.3); g.fill(); poly(g, -1.5, 0, 1.5, 0, -1.5, 5.5, -3.5, 5.5); poly(g, -1.5, 0, 1.5, 0, -1.5, -5.5, -3.5, -5.5); });
+  if (st.shop && !PORTS) badge(g, x + 21 + big * 4, y - 16 - big * 2, '#ffc93c', () => { g.rotate(-0.2); g.fillStyle = '#7a4a10'; rr(g, -3, -4.5, 6, 9, 1.4); g.fill(); });
+  if (st.air && !PORTS) badge(g, x - 21 - big * 4, y - 16 - big * 2, '#8fd3ff', () => { g.rotate(-0.5); g.fillStyle = '#16305a'; rr(g, -5.5, -1.3, 11, 2.6, 1.3); g.fill(); poly(g, -1.5, 0, 1.5, 0, -1.5, 5.5, -3.5, 5.5); poly(g, -1.5, 0, 1.5, 0, -1.5, -5.5, -3.5, -5.5); });
 }
 // ライブ・パレードの会場のしるし
 function festMark(g, n, kind, t) {
@@ -456,14 +482,14 @@ function map(g, cam, W, H, S, v, t) {
   land(g, t, se); if (vis({ x: M.dreamAt[0], y: M.dreamAt[1] }) || cam.z < 0.5) dreamLand(g, t);
   { const il = M.nodes[M.isle]; if (vis(il)) isleLand(g, il.x, il.y, t); }
   if (M.fuji && vis({ x: M.fuji[0], y: M.fuji[1] - 60 })) fujiBig(g, M.fuji[0], M.fuji[1], t);
-  marks(g, t, vis); rail(g, t);
+  PORTS = !S || window.TETSU.airSq(S); marks(g, t, vis); rail(g, t, PORTS);
   const traps = S ? S.traps : null;
-  for (const n of M.nodes) if (n.type !== 's' && vis(n)) square(g, n, t, traps && traps[n.id]);
+  for (const n of M.nodes) if (n.type !== 's' && vis(n)) { if (n.type !== 'a' && n.type !== 'v') square(g, n, t, traps && traps[n.id]); else if (PORTS) (n.type === 'a' ? port : mart)(g, n, t); }
   if (v.path && v.path.length > 1) { g.strokeStyle = v.optKind === 'shin' ? '#8ff0ff' : '#fff36a'; g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round'; g.setLineDash([2, 13]); g.lineDashOffset = -t * 40; g.beginPath(); v.path.forEach((id, i) => { const n = M.nodes[id]; i ? g.lineTo(n.x, n.y) : g.moveTo(n.x, n.y); }); g.stroke(); g.setLineDash([]); g.lineDashOffset = 0; }
   for (const n of M.stations) if (vis(n)) station(g, n, S, cam.z, t);
   if (S && S.fest && vis(M.nodes[S.fest.node])) festMark(g, M.nodes[S.fest.node], S.fest.kind, t);
   const grow = Math.max(1, 0.5 / cam.z);
-  if (v.opts) for (const o of v.opts) { const n = M.nodes[o], on = o === v.pick, r = ((n.type === 's' ? 30 : n.type === 'b' || n.type === 'r' ? 17.5 : 21) + Math.sin(t * 6 + o) * 2.5) * grow; g.strokeStyle = on ? '#fff36a' : v.optKind ? '#8ff0ff' : '#fff'; g.lineWidth = (on ? 6 : 3.4) * grow; g.beginPath(); g.arc(n.x, n.y, r, 0, TAU); g.stroke(); if (on) { g.fillStyle = 'rgba(255,243,106,.28)'; circ(g, n.x, n.y, r); } }
+  if (v.opts) for (const o of v.opts) { const n = M.nodes[o], on = o === v.pick, r = ((n.type === 's' ? 30 : n.type === 'b' || n.type === 'r' ? 17.5 : n.type === 'a' || n.type === 'v' ? 23 : 21) + Math.sin(t * 6 + o) * 2.5) * grow; g.strokeStyle = on ? '#fff36a' : v.optKind ? '#8ff0ff' : '#fff'; g.lineWidth = (on ? 6 : 3.4) * grow; g.beginPath(); g.arc(n.x, n.y, r, 0, TAU); g.stroke(); if (on) { g.fillStyle = 'rgba(255,243,106,.28)'; circ(g, n.x, n.y, r); } }
   if (v.dest >= 0) { const n = M.nodes[v.dest]; for (let i = 0; i < 2; i++) { const u = (t * 0.7 + i / 2) % 1; g.strokeStyle = `rgba(255,95,141,${1 - u})`; g.lineWidth = 5 * grow; g.beginPath(); g.arc(n.x, n.y, (24 + u * 40) * grow, 0, TAU); g.stroke(); } }
   if (v.dest >= 0) { const n = M.nodes[v.dest], s = Math.max(1, 0.62 / cam.z), by = n.y - 26 - Math.abs(Math.sin(t * 3)) * 6; g.save(); g.translate(n.x, by); g.scale(s, s); g.fillStyle = '#fff'; g.fillRect(-2, -40, 4, 40); g.fillStyle = '#ff3d6e'; poly(g, 2, -40, 34, -31, 2, -21); txt(g, '目', 13, -30.5, 11, '#fff'); g.restore(); }
   // コマ
@@ -472,7 +498,7 @@ function map(g, cam, W, H, S, v, t) {
   for (const i of order) {
     const p = v.tok[i], l = at.get(Math.round(p.x) + ',' + Math.round(p.y)), k = l.indexOf(i), ox = (k - (l.length - 1) / 2) * 22 * s, x = p.x + ox; let y = p.y + 5 - (p.lift || 0);
     g.fillStyle = 'rgba(0,0,0,.35)'; oval(g, x, p.y + 7, 14 * s, 5.5 * s);
-    if (p.ride === 'ship') { ship(g, x, y + 4 * s, 0.5 * s, t + i); y -= 13 * s; } else if (p.ride === 'train') { train(g, x, y - 2 * s, 0.6 * s, t); y -= 14 * s; } else if (p.ride === 'plane') { plane(g, x, y - 4 * s, 0.62 * s, t); y -= 12 * s; } else if (p.ride === 'balloon') balloon(g, x, y - 34 * s, 0.6 * s, t);
+    if (p.ride === 'ship') { ship(g, x, y + 4 * s, 0.5 * s, t + i); y -= 13 * s; } else if (p.ride === 'train') { train(g, x, y - 2 * s, 0.6 * s, t); y -= 14 * s; } else if (p.ride === 'plane') { plane(g, x, y - 4 * s, 0.62 * s, t); y -= 12 * s; } else if (p.ride === 'balloon') balloon(g, x, y - 34 * s, 0.6 * s, t); else if (p.ride === 'rocket') rocket(g, x, y, 1.15 * s, t, p.dir, p.fire);
     else { g.fillStyle = COL[i]; oval(g, x, y + 2, 14 * s, 6 * s); g.strokeStyle = '#fff'; g.lineWidth = 1.8; g.beginPath(); g.ellipse(x, y + 2, 14 * s, 6 * s, 0, 0, TAU); g.stroke(); }
     if (v.shield && v.shield[i]) glow(g, '#ffd45a', x, y - 16 * s, 34 * s, 0.5 + 0.2 * Math.sin(t * 5));
     window.HAI.who(g, p.char, x, y, 0.36 * s, i === v.actor ? (p.moving ? 'jump' : 'idle') : 'idle', (t * 1.4) % 1.3, t + i, v.tanuki === i ? 'worry' : i === v.actor ? 'joy' : 'n');
@@ -491,6 +517,8 @@ function map(g, cam, W, H, S, v, t) {
     if (cam.z < 0.62 && !key && (n.fukui || n.dream) && !BIG.includes(n.name)) continue;
     outlined(g, n.name, n.x, n.y + 4, fz, n.id === v.dest ? '#ffb0c8' : n.dream ? '#ffd6f5' : n.fukui ? '#ffe9a0' : '#fff');
   }
+  if (PORTS) for (const id of M.ports) { const n = M.nodes[id]; if (!vis(n)) continue; const key = v.opts && v.opts.includes(id); if (cam.z < 0.62 && !key) continue; outlined(g, n.name, n.x, n.y + 24, fz * 0.6, key && id === v.pick ? '#fff36a' : '#d6f1ff'); }   // 空港の名前（小さめ）
+  if (PORTS && cam.z >= 0.62) for (const id of M.marts) { const n = M.nodes[id]; if (vis(n)) outlined(g, M.nodes[n.st].name + '売り場', n.x, n.y + 24, fz * 0.6, v.pick === id ? '#fff36a' : '#ffe9a8'); }   // カード売り場の名前（小さめ。となりの駅の名前をつける）
   pins(g, cam, W, H, v, t, true);
   for (const f of v.floats) { const u = (performance.now() - f.t0) / 1400; if (u >= 0 && u < 1) { g.globalAlpha = u > 0.7 ? (1 - u) / 0.3 : 1; outlined(g, f.text, f.x, f.y - 46 * s - u * 40 / cam.z, 19 / cam.z, f.col); g.globalAlpha = 1; } }
   g.restore();

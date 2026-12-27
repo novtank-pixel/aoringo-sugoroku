@@ -109,7 +109,7 @@ function yearGift(S) { S.seats.forEach((p, i) => { if (p.char === 3) { S.out.pus
 // ---------- お金と物件 ----------
 const lvMul = l => 1 + l * 0.5, value = (S, id) => Math.floor(props[id].price * lvMul(S.lv[id]));
 const worth = (S, i) => props.reduce((a, p) => S.owner[p.id] === i ? a + value(S, p.id) : a, 0), assets = (S, i) => S.seats[i].money + worth(S, i);
-const mono = (S, st) => { const l = stations[st].props, o = S.owner[l[0]]; return o >= 0 && l.every(p => S.owner[p] === o) ? o : -1; };
+const mono = (S, st) => { if (!stations[st]) return -1; const l = stations[st].props, o = S.owner[l[0]]; return o >= 0 && l.every(p => S.owner[p] === o) ? o : -1; };
 // 物件1つの年の収益：増築で1.5倍・2倍、独占で2倍、自分のキャラの名前がついた物件は2倍、特技でさらに1.5倍
 function yieldOf(S, i, p) { let v = p.price * p.rate / 100 * lvMul(S.lv[p.id]); if (mono(S, p.st) === i) v *= 2; const c = S.seats[i].char; if (p.who === c) v *= 2; if ((c === 0 && p.cat === 'm') || (c === 6 && p.cat === 'h')) v *= 1.5; return Math.floor(v); }
 const income = (S, i) => props.reduce((a, p) => S.owner[p.id] === i ? a + yieldOf(S, i, p) : a, 0);
@@ -122,7 +122,7 @@ const cardSell = c => CARDS[c] ? Math.floor(CARDS[c].price * 0.5) : 0;   // カ�
 const fare = (S, k) => round((k === 'air' ? 1500 : 500) * yf(S));
 // カード売り場にならぶカード（駅と年ごとに決まる。大きな町は品ぞろえが多い）
 function shopCards(S, at) {
-  const st = nodes[at]; if (!st || !st.shop) return [];
+  if (!nodes[at] || !canShop(S, at)) return []; const st = nodes[at].type === 'v' ? nodes[nodes[at].st] : nodes[at];   // 売り場のマスの品ぞろえは、となりの駅の物
   return CARDS.map((c, i) => i).filter(i => CARDS[i].price > 0 && live(S, i)).map(i => [hash(st.name + '/' + S.year + '/' + CARDS[i].key) / 4294967296 / (wOf(S, i) + 2), i]).sort((a, b) => a[0] - b[0]).slice(0, st.props.length >= 12 ? 10 : 7).map(x => x[1]).sort((a, b) => CARDS[a].price - CARDS[b].price || a - b);
 }
 // お金がたりなくなったら、安い物件から半分の値段で手放す
@@ -175,11 +175,18 @@ const SHINX = 23, shinExact = S => S.cfg.v >= SHINX, shinOpts = (S, from, n) => 
 // コンピューターが乗るかどうか：さいころ1〜6のそれぞれで、いちばん目的地に近づける駅を見て、平均で5マスぶん近づけるなら乗る
 const shinWorth = (S, from, far, d) => { let t = 0; for (let n = 1; n <= 6; n++) t += Math.max(...M.shinExact(from, n).map(o => far - d[o.to])); return t >= 30; };
 
+// ---------- 空港と、カード売り場 ----------
+// 決まりの版が29からの旅では、空港は駅とは別のマス（駅のとなり）。飛行機は、空港のマスから乗って、空港のマスにおりる（駅には直接つかない＝目的地にいきなり着くことはない）
+// その前の版で始めた旅は「空港のある駅から、空港のある駅へ」のまま（空港のマスには入れない）
+// カード売り場も同じ：決まり29からは、駅のとなりの「カード売り場のマス」に止まった時だけ、カードを買ったり売ったりできる（駅では物件だけ）。その前の版の旅は「売り場のある駅」のまま
+const AIRX = 29, airSq = S => S.cfg.v >= AIRX, airList = S => airSq(S) ? M.ports : M.airports, canFly = (S, at) => airSq(S) ? nodes[at].type === 'a' : !!nodes[at].air, canShop = (S, at) => airSq(S) ? nodes[at].type === 'v' : !!nodes[at].shop;
+
 // ---------- 進めるマス ----------
 // ちょうど n 歩（来た道をすぐには戻らない。行き止まりは戻れる）。目的地も、数がぴったりの時だけ止まれる（通りすぎるだけでは着かない）
+// 空港とカード売り場のマス（決まり29から）は、最後の1歩でだけ入れる（止まるだけ。通りぬけや、折り返しには使えない）
 function options(S, from, n) {
   const ends = new Map(); let front = [[from, -1, [from]]]; const others = S.seats.map((p, i) => i === S.turn ? -1 : p.at), hasTan = S.tanuki === S.turn;
-  const meets = path => path.slice(1).some(x => others.includes(x));
+  const meets = path => path.slice(1).some(x => others.includes(x)), port = airSq(S);
   for (let step = 0; step < n; step++) {
     const next = new Map();
     for (const [at, prev, path] of front) {
@@ -188,6 +195,7 @@ function options(S, from, n) {
         const np = path.concat(x), key = x + ',' + at;
         const old = next.get(key); if (!old || (hasTan && meets(np) && !meets(old[2]))) next.set(key, [x, at, np]);
       }
+      if (port && step === n - 1) for (const x of [nodes[at].port, nodes[at].mart]) if (x != null) { const np = path.concat(x), key = x + ',' + at, old = next.get(key); if (!old || (hasTan && meets(np) && !meets(old[2]))) next.set(key, [x, at, np]); }
     }
     front = [...next.values()];
   }
@@ -221,7 +229,7 @@ function useCard(S, idx, x) {
     case 'rocket': fly(pickR(S, stations.filter(s => s.id !== p.at)).id); break;
     case 'tour': { const l = stations.filter(s => s.id !== p.at && s.props.some(q => props[q].cat === 'm' && props[q].price >= 30000)); fly(S.fest && S.fest.node !== p.at ? S.fest.node : pickR(S, l).id); break; }
     case 'gate': goFly(S, stations.map(s => s.id), 'gate'); break;
-    case 'sky': goFly(S, M.airports, 'sky'); break;
+    case 'sky': goFly(S, airList(S), 'sky'); break;
     case 'hour': p.again = true; break;
     case 'turtle': foe.slow = true; break;
     case 'sleep': foe.rest = Math.min(2, foe.rest + 1); break;
@@ -267,7 +275,7 @@ function arrive(S, at, path) {
   if (n.type === 's') stamp(S, i, at);
   if (at === S.dest) reach(S, i, at);
   if (S.fest && S.fest.node === at && !S.fest.got[i]) { S.fest.got[i] = 1; const v = round(3000 * yf(S)); S.out.push({ e: 'festJoin', s: i, kind: S.fest.kind, node: at, v }); pay(S, i, v, 'gift'); gain(S, i, drawCard(S)); }
-  if (n.type === 's') { S.phase = 'shop'; S.out.push({ e: 'shop', s: i, node: at }); return; }
+  if (n.type === 's' || n.type === 'v') { S.phase = 'shop'; S.out.push({ e: 'shop', s: i, node: at }); return; }   // 駅＝物件の買い物。カード売り場のマス＝カードの買い物
   if (S.traps[at]) {                                 // 影マス：1回ふむと消える
     delete S.traps[at]; S.out.push({ e: 'trapHit', s: i, node: at }); if (!guard(S, i)) pay(S, i, -round(ri(S, 6, 16) * 100 * yf(S) * (p.char === 6 ? 0.5 : 1)), 'prank');
   } else if (n.type === 'b') { const v = round(ri(S, 3, 12) * 100 * BLUE[month(S)] * yf(S) * (S.eco > 0 ? 1.5 : 1) * (p.char === 1 ? 2 : 1)); p.stat.blue++; S.out.push({ e: 'blue', s: i }); pay(S, i, v, 'blue'); }
@@ -275,6 +283,7 @@ function arrive(S, at, path) {
   else if (n.type === 'c') gain(S, i, drawCard(S));
   else if (n.type === 'q') { if (mystery(S, i, n)) return; }
   else if (n.type === 'g') { minigame(S, i); return; }
+  else if (n.type === 'a') S.out.push({ e: 'port', s: i, node: at });   // 空港のマス：何も起きない（次の番から、飛行機に乗れる）
   endTurn(S);
 }
 
@@ -416,7 +425,7 @@ function prank(S) {                                  // ついている人の番
   if (r < 0.24 && p.cards.length) { const k = ri(S, 0, p.cards.length - 1), card = p.cards.splice(k, 1)[0]; ev('card', { card }); return; }
   if (r < 0.36 && mine.length) { const x = pickR(S, mine), v = Math.floor(value(S, x.id) / 2); S.owner[x.id] = -1; S.lv[x.id] = 0; ev('sell', { id: x.id, v }); pay(S, i, v, 'sell'); return; }
   if (r < 0.46) { const l = stations.filter(s => d[s.id] >= 12 && s.id !== p.at); if (l.length) { const to = pickR(S, l).id; ev('blow', { to }); hop(S, i, to); return; } }
-  if (r < 0.54) { const l = nodes.filter(n => n.type !== 's' && d[n.id] >= 1 && d[n.id] <= 6 && !S.traps[n.id]), ids = []; for (let k = 0; k < 3 && l.length; k++) { const j = ri(S, 0, l.length - 1); ids.push(l.splice(j, 1)[0].id); } if (ids.length) { for (const id of ids) S.traps[id] = 3; ev('trap', { ids }); return; } }
+  if (r < 0.54) { const l = nodes.filter(n => n.type !== 's' && n.type !== 'a' && n.type !== 'v' && d[n.id] >= 1 && d[n.id] <= 6 && !S.traps[n.id]), ids = []; for (let k = 0; k < 3 && l.length; k++) { const j = ri(S, 0, l.length - 1); ids.push(l.splice(j, 1)[0].id); } if (ids.length) { for (const id of ids) S.traps[id] = 3; ev('trap', { ids }); return; } }
   if (r < 0.62 && p.money > 0) { const v = Math.max(10, Math.min(round(p.money * 0.1 * half), round(30000 * yf(S)))); ev('tax', { v }); pay(S, i, -v, 'prank'); return; }
   if (r < 0.68) { const l = mine.filter(x => S.lv[x.id] > 0); if (l.length) { const x = pickR(S, l); S.lv[x.id]--; ev('lv', { id: x.id }); return; } }
   if (r < 0.74) { const v = round(300 * yf(S)), mineV = round(1500 * yf(S) * half); ev('feast', { v: mineV }); for (let k = 0; k < 4; k++) pay(S, k, k === i ? -mineV : -v, k === i ? 'prank' : 'give'); return; }
@@ -562,7 +571,9 @@ function happen(S, m) {
 // ひとり旅のつづきを新しい版で開いた時に使う。もう出ないカードは、手持ちから売り値で引き取る
 function upgrade(S, v) {
   if (!S || !Number.isInteger(v) || v <= S.cfg.v) return false; const was = S.cfg.v; S.cfg.v = v; if (S.phase === 'over') return true;
-  if (was < SHINX && v >= SHINX && S.phase === 'move' && S.fly === 'shin' && S.dice && S.dice.length) S.opts = shinOpts(S, S.seats[S.turn].at, S.dice[0]);   // 新幹線に乗って行き先を選んでいるとちゅうなら、行き先を新しい決まりで出し直す
+  if (was < SHINX && v >= SHINX && S.phase === 'move' && S.fly === 'shin' && S.dice && S.dice.length) S.opts = shinOpts(S, S.seats[S.turn].at, S.dice[0]);
+  if (was < AIRX && v >= AIRX && S.phase === 'move' && (S.fly === 'air' || S.fly === 'sky')) { const at = S.seats[S.turn].at; S.opts = M.ports.filter(a => a !== at).map(to => ({ to, path: [at, to] })); }   // 飛行機の行き先を選んでいるとちゅうなら、行き先を空港のマスで出し直す
+    // 新幹線に乗って行き先を選んでいるとちゅうなら、行き先を新しい決まりで出し直す
   S.seats.forEach((p, i) => { for (let k = p.cards.length - 1; k >= 0; k--) { const c = p.cards[k]; if (live(S, c)) continue; const gain = cardSell(c); p.cards.splice(k, 1); p.money += gain; S.out.push({ e: 'gone', s: i, card: c, gain }); } });
   return true;
 }
@@ -580,7 +591,7 @@ function apply(S, ev) {
     if (k === 'r') { S.q++; goMove(S, throwDice(S, 1)); return true; }
     if (k === 'c') { if (!useCard(S, x, y)) return false; S.q++; return true; }
     if (k === 'x') { const v = fare(S, 'shin'); if (!nodes[p.at].shin || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); const d = throwDice(S, 1); S.dice = d; S.opts = shinOpts(S, p.at, d[0]); S.fly = 'shin'; S.phase = 'move'; S.out.push({ e: 'roll', s: i, dice: d, shin: true }); return true; }
-    if (k === 'f') { const v = fare(S, 'air'); if (!nodes[p.at].air || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); goFly(S, M.airports, 'air'); return true; }
+    if (k === 'f') { const v = fare(S, 'air'); if (!canFly(S, p.at) || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); goFly(S, airList(S), 'air'); return true; }
     return false;
   }
   if (S.phase === 'move') {
@@ -592,7 +603,7 @@ function apply(S, ev) {
     if (k === 'b') { if (!pr || pr.st !== p.at || S.owner[x] !== -1) return false; const cost = price(S, i, x); if (p.money < cost) return false; p.money -= cost; if (p.free && pr.price <= 100000) p.free = false; else if (p.half) p.half = false; S.owner[x] = i; S.q++; S.out.push({ e: 'buy', s: i, id: x, cost, mono: mono(S, p.at) === i }); return true; }
     if (k === 'u') { if (!pr || pr.st !== p.at || S.owner[x] !== i || S.lv[x] >= 2) return false; const cost = upCost(S, i, x); if (p.money < cost) return false; p.money -= cost; p.reform = false; S.lv[x]++; p.stat.up++; S.q++; S.out.push({ e: 'up', s: i, id: x, cost, lv: S.lv[x] }); return true; }
     if (k === 'B') { const c = CARDS[x]; if (!c || !shopCards(S, p.at).includes(x)) return false; const cost = cardPrice(S, i, x); if (p.money < cost || p.cards.length >= handMax(p)) return false; p.money -= cost; p.cards.push(x); S.q++; S.out.push({ e: 'bought', s: i, card: x, cost }); return true; }
-    if (k === 's') { const at = p.cards.indexOf(x), gain = cardSell(x); if (!nodes[p.at].shop || at < 0 || !gain) return false; p.cards.splice(at, 1); p.money += gain; S.q++; S.out.push({ e: 'sold', s: i, card: x, gain }); return true; }   // 売るのは人だけ（コンピューターの考えは変えない＝前の版の旅も、同じように流し直せる）
+    if (k === 's') { const at = p.cards.indexOf(x), gain = cardSell(x); if (!canShop(S, p.at) || at < 0 || !gain) return false; p.cards.splice(at, 1); p.money += gain; S.q++; S.out.push({ e: 'sold', s: i, card: x, gain }); return true; }   // 売るのは人だけ（コンピューターの考えは変えない＝前の版の旅も、同じように流し直せる）
     if (k === 'e') { S.q++; endTurn(S); return true; }
     return false;
   }
@@ -611,7 +622,7 @@ function think(S, i) {
   if (S.phase === 'turn') {
     if (!p.used && p.cards.length && (lv > 1 || luck(S, 'card') < (lv ? 0.65 : 0.15))) {
       const rich = others.slice().sort((a, b) => assets(S, b) - assets(S, a))[0], near = others.slice().sort((a, b) => d[S.seats[a].at] - d[S.seats[b].at])[0], nf = S.seats[near];
-      const at = key => p.cards.indexOf(CI[key]), has = key => at(key) >= 0, air = M.airports.filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0];
+      const at = key => p.cards.indexOf(CI[key]), has = key => at(key) >= 0, air = airList(S).filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0];
       if (has('mallet')) return ev('c', at('mallet'));
       if (has('lot')) return ev('c', at('lot'));
       if (has('bag') && p.cards.length <= handMax(p) - 1) return ev('c', at('bag'));
@@ -652,7 +663,7 @@ function think(S, i) {
       }
     }
     if (lv > 0 || luck(S, 'ride') < 0.12) {             // 遠い時は、飛行機や新幹線に乗る
-      if (here.air && p.money >= fare(S, 'air') * 3 && far >= 18) { const a = M.airports.filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0]; if (far - d[a] >= 12) return ev('f'); }
+      if (canFly(S, p.at) && p.money >= fare(S, 'air') * 3 && far >= 18) { const a = airList(S).filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0]; if (far - d[a] >= 12) return ev('f'); }
       if (here.shin && p.money >= fare(S, 'shin') * 2 && far >= 8 && (shinExact(S) ? shinWorth(S, p.at, far, d) : M.shinReach(p.at, 3).some(o => far - d[o.to] >= 6))) return ev('x');
     }
     return ev('r');
@@ -661,7 +672,9 @@ function think(S, i) {
     const score = o => {
       const n = nodes[o.to]; let v = o.to === S.dest ? 1e6 : -d[o.to] * (lv === 0 ? 70 : 100);
       if (S.traps[o.to]) v -= 150; else if (n.type === 'b') v += 90 * BLUE[month(S)]; else if (n.type === 'r') v -= p.cards.includes(CI.charm) ? 0 : 110 * RED[month(S)]; else if (n.type === 'c') v += p.cards.length < handMax(p) ? 120 : 20; else if (n.type === 'q') v += n.dream ? 110 : 60; else if (n.type === 'g') v += 100;
-      else if (lv > 0) { const free = n.props.filter(x => S.owner[x] === -1 && props[x].price <= p.money); v += lv > 1 ? Math.min(330, free.reduce((a, x) => a + props[x].price * props[x].rate / 3000, 0) + (free.length && free.length === n.props.length && free.reduce((a, x) => a + props[x].price, 0) <= p.money ? 150 : 0)) : Math.min(120, free.length * 40); if (n.shop) v += 30; if (!p.stamps[o.to]) v += 40; if (S.fest && S.fest.node === o.to && !S.fest.got[i]) v += 250; }
+      else if (n.type === 'a') { const a = lv > 0 && p.money >= fare(S, 'air') * 3 ? M.ports.filter(x => x !== o.to).sort((x, y) => d[x] - d[y])[0] : null; if (a != null && d[o.to] - d[a] >= 20) v = -(d[a] + 9) * 100; }   // 空港のマス：とても遠い時だけ、飛んだ先から歩くつもりで点をつける（止まる番と飛ぶ番で、9マスぶんの回り道）
+      else if (n.type === 'v') v += lv > 0 && p.cards.length < 4 && p.money > 12000 ? 130 : 10;   // カード売り場のマス：手持ちが少なくて、お金がある時に寄る
+      else if (lv > 0) { const free = n.props.filter(x => S.owner[x] === -1 && props[x].price <= p.money); v += lv > 1 ? Math.min(330, free.reduce((a, x) => a + props[x].price * props[x].rate / 3000, 0) + (free.length && free.length === n.props.length && free.reduce((a, x) => a + props[x].price, 0) <= p.money ? 150 : 0)) : Math.min(120, free.length * 40); if (n.shop && !airSq(S)) v += 30; if (!p.stamps[o.to]) v += 40; if (S.fest && S.fest.node === o.to && !S.fest.got[i]) v += 250; }
       if (S.tanuki === i && o.path.slice(1).some(x => S.seats.some((q, k) => k !== i && q.at === x))) v += 260;
       else if (lv > 1 && S.tanuki >= 0 && S.tanuki !== i && dist(S.seats[S.tanuki].at)[o.to] <= 3) v -= 80;
       return v + luck(S, 'm' + o.to) * (lv === 0 ? 1000 : lv === 1 ? 240 : 10);
@@ -678,7 +691,7 @@ function think(S, i) {
     if (lv > 0) {                                    // 買える物がなくなったら、増築する
       const up = st.props.filter(x => S.owner[x] === i && S.lv[x] < 2 && upCost(S, i, x) <= p.money - (lv === 2 ? 1500 : 4000)).sort((a, b) => props[b].rate - props[a].rate || a - b);
       if (up.length && !st.props.some(x => S.owner[x] === -1 && props[x].price <= p.money * 1.5)) return ev('u', up[0]);
-      if (st.shop && p.cards.length < 4 && p.money > 12000) { const l = shopCards(S, p.at).filter(c => cardPrice(S, i, c) <= p.money / 4); if (l.length) return ev('B', l[Math.floor(luck(S, 'B' + p.cards.length) * l.length)]); }
+      if (canShop(S, p.at) && p.cards.length < 4 && p.money > 12000) { const l = shopCards(S, p.at).filter(c => cardPrice(S, i, c) <= p.money / 4); if (l.length) return ev('B', l[Math.floor(luck(S, 'B' + p.cards.length) * l.length)]); }
     }
     return ev('e');
   }
@@ -700,5 +713,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, upgrade, live, shinExact, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);
