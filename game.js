@@ -2,7 +2,7 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 25, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const VER = 26, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
 const RULE = 18, SELL = 20, UP = 25, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
@@ -505,12 +505,42 @@ function propRow(pr, right, color, s, seat) {   // seat＝この人が持った�
   const sp = el('span', '', pr.name + stars(lv)); if (s && seat != null && seat >= 0 && pr.who === s.seats[seat].char) sp.append(el('em', 'oshi', '推し 2倍')); sp.append(el('i', '', `${M.CAT[pr.cat]}・収益 ${pr.rate}%（年 ${money(yr)}）`)); d.append(sp, right); return d;
 }
 const canSell = () => link.local || (link.log.find(e => e[0] === 'V') || [])[1] >= SELL;   // みんなで遊ぶ部屋は、売れる版（SELL）から作った部屋だけ（前の版の人がまざっていても、ずれないように）
+// 買い占め：この駅の、まだだれの物でもない物件を、まとめて買う（笠井さんの希望）。
+//   買う決まりは今までと同じ。「買う」を1つずつ続けて送るだけなので、旅の計算は変わらず、前の版の人がまざった部屋でも、ずれない。
+//   高い物件から先に買う（ただ券・半額はんこが、いちばん得になる順）
+function buyUpPlan(s) {
+  const p = s.seats[me], ids = M.nodes[p.at].props.filter(x => s.owner[x] === -1).sort((a, b) => M.props[b].price - M.props[a].price || a - b); let free = p.free, half = p.half, total = 0;
+  for (const x of ids) { const b = M.props[x].price; if (free && b <= 100000) free = false; else { total += Math.floor(b * (s.eco < 0 ? 0.8 : 1) * (half ? 0.5 : 1)); half = false; } }
+  return { ids, total };
+}
+let buyUp = null;   // まとめて買っているとちゅうの、のこりの物件
+function buyUpGo(ids) { buyUp = { ids: ids.slice(), at: now() }; key = ''; buyUpStep(); }
+function buyUpStep() {   // 1つ買えたのを見とどけてから、次の「買う」を送る
+  if (!buyUp) return; const s = S(), stop = () => { buyUp = null; key = ''; };
+  if (!s || me < 0 || s.phase !== 'shop' || s.turn !== me || now() - buyUp.at > 9000) return stop();
+  while (buyUp.ids.length && s.owner[buyUp.ids[0]] === me) { buyUp.ids.shift(); buyUp.at = now(); }
+  if (!buyUp.ids.length) return stop();
+  const x = buyUp.ids[0]; if (s.owner[x] !== -1 || s.seats[me].money < E.price(s, me, x)) return stop();
+  if (!busy() && sentN !== s.q) play('b', x);
+  setTimeout(buyUpStep, 80);
+}
 function shopView() {
   const s = S(), p = s.seats[me], st = M.nodes[p.at], B = $('shopBox'), top = B.scrollTop, same = $('shop').classList.contains('on'), max = E.handMax(p);
   const tags = [p.free ? 'ただ券' : p.half ? '半額はんこ' : '', p.reform ? 'リフォーム券' : '', s.eco < 0 ? '不景気で2割引' : ''].filter(Boolean);
   head(B, `${st.name}${st.dream ? '' : '駅'}の物件`, `持っているお金 ${fmt(p.money)}`); if (tags.length) { const t = el('p', 'c tags'); tags.forEach(x => t.append(el('em', '', x))); B.append(t); }
   const left = st.props.filter(x => s.owner[x] !== me), others = st.props.some(x => s.owner[x] >= 0 && s.owner[x] !== me);
   B.append(el('p', 'c', E.mono(s, p.at) === me ? '独占中！ この駅の収益は2倍です' : others ? 'ほかの人の物件もあります' : `あと${left.length}つで独占（収益2倍）`));
+  const plan = buyUpPlan(s), nb = plan.ids.length;
+  if (buyUp) B.append(el('p', 'c pot', 'まとめて買っています…'));
+  else if (nb >= 2 && plan.total <= p.money) {   // 2つ以上のこっていて、ぜんぶ買えるお金がある時だけ出す。押すと、その場で一度たしかめる
+    const row = el('div', 'row buyup'), name = others ? 'のこりを買い占め' : '買い占め', sum = plan.total ? fmt(plan.total) : 'ただ';
+    const ask = btn('main gold', `${name}（${nb}こ） ${plan.total ? money(plan.total) : 'ただ！'}`, () => {
+      const yes = btn('main gold', '買い占める', () => buyUpGo(plan.ids)); yes.disabled = true; setTimeout(() => { yes.disabled = false; }, 400); yes.setAttribute('aria-label', `${nb}この物件を、合計${sum}で買い占める`);
+      const tip = (p.free ? '\nただ券は、10億円までの高い物件に使います' : '') + (p.half ? '\n半額はんこは、高い物件に使います' : '');
+      row.replaceChildren(el('p', 'c', `${nb}この物件を まとめて買いますか？\n合計 ${sum}\nのこるお金 ${fmt(p.money - plan.total)}${tip}`), btn('sub', 'やめる', () => { key = ''; }), yes);
+    });
+    ask.setAttribute('aria-label', `この駅の物件${nb}こを、合計${sum}で買い占める`); row.append(ask); B.append(row);
+  }
   const list = el('div', 'two');
   for (const x of st.props) {
     const pr = M.props[x], o = s.owner[x]; let right;
