@@ -9,12 +9,12 @@
 <meta name="apple-mobile-web-app-title" content="てつたびナイト">
 <meta name="theme-color" content="#0b1026">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#0b1026"><link rel="apple-touch-icon" href="icon.png?v=22"><link rel="icon" href="icon.png?v=22"><link rel="manifest" href="app.webmanifest?v=22">
-<link rel="icon" href="icon.png?v=22">
+<meta name="theme-color" content="#0b1026"><link rel="apple-touch-icon" href="icon.png?v=23"><link rel="icon" href="icon.png?v=23"><link rel="manifest" href="app.webmanifest?v=23">
+<link rel="icon" href="icon.png?v=23">
 <title>あおりんご てつたびナイト</title>
-<link rel="preload" href="moji.woff?v=22" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="moji.woff?v=23" as="font" type="font/woff" crossorigin>
 <style>
-@font-face{font-family:"Kaisei Decol";src:url("moji.woff?v=22") format("woff");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Kaisei Decol";src:url("moji.woff?v=23") format("woff");font-weight:100 900;font-display:swap}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#0b1026;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;font-family:"Kaisei Decol","Hiragino Mincho ProN","Noto Serif JP",serif;font-weight:800;color:#fff;font-size:16px}
 #cv,#fx{position:fixed;inset:0;width:100%;height:100%;display:block}
@@ -69,9 +69,9 @@ input.need{outline:3px solid #ff6b8b}
 #players{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:0 6px}
 .pl{background:linear-gradient(rgba(34,42,112,.94),rgba(14,19,60,.94));box-shadow:0 3px 10px rgba(0,0,0,.3);transition:transform .2s;border:2px solid var(--c);border-radius:12px;padding:1px 3px 3px;min-width:0;text-align:center;line-height:1.15;position:relative}
 .pl canvas{width:30px;height:32px;display:block;margin:0 auto -3px}
-.pl .n{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#dfe1ff}
+.pl .n{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--n,#dfe1ff);text-shadow:0 1px 2px rgba(0,0,0,.55)}
 .pl .m{font-size:11px;white-space:nowrap;color:#fff;letter-spacing:-.03em}.pl .a{font-size:10px;white-space:nowrap;color:#ffe27a;letter-spacing:-.03em}
-.pl.turn{background:var(--c);transform:translateY(3px) scale(1.04);box-shadow:0 0 16px var(--c)}.pl.turn .n,.pl.turn .m,.pl.turn .a{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.pl.turn{background:var(--c);transform:translateY(3px) scale(1.04);box-shadow:0 0 16px var(--c)}.pl.turn .m,.pl.turn .a{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7)}.pl.turn .n{background:rgba(12,16,52,.84);border-radius:7px;padding:0 3px;text-shadow:none}
 .pl em{position:absolute;right:2px;top:1px;font-style:normal;font-size:9.5px;color:#cfd0ee}
 #panel{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;padding:0 8px 8px;pointer-events:none}
 #panel>*{pointer-events:auto}
@@ -217,16 +217,16 @@ html.bigview,html.bigview body,html.bigview *{touch-action:manipulation!importan
 <canvas id="fx"></canvas>
 <div id="toast" role="status"></div><div id="net">つながりを待っています…</div>
 <div id="bigbar" role="alert"><span>画面が大きくなっています</span><button type="button" id="bigFix">もとにもどす</button></div>
-<script src="talk.js?v=22"></script>
-<script src="bgm.js?v=22"></script>
-<script src="hai.js?v=22"></script>
-<script src="hanabi.js?v=22"></script>
-<script src="map.js?v=22"></script>
-<script src="draw.js?v=22"></script>
-<script src="engine.js?v=22"></script>
-<script src="room.js?v=22"></script>
-<script src="words.js?v=22"></script>
-<script src="ranking.js?v=22"></script>
-<script src="voyage.js?v=22"></script><script src="game.js?v=22"></script>
+<script src="talk.js?v=23"></script>
+<script src="bgm.js?v=23"></script>
+<script src="hai.js?v=23"></script>
+<script src="hanabi.js?v=23"></script>
+<script src="map.js?v=23"></script>
+<script src="draw.js?v=23"></script>
+<script src="engine.js?v=23"></script>
+<script src="room.js?v=23"></script>
+<script src="words.js?v=23"></script>
+<script src="ranking.js?v=23"></script>
+<script src="voyage.js?v=23"></script><script src="game.js?v=23"></script>
 </body>
 </html>

@@ -160,6 +160,12 @@ function kingHome(S) { if (S.tanuki < 0) return; const s = S.tanuki; S.tanuki = 
 function giveFairy(S, i) { if (S.tanuki === i) kingHome(S); S.fairy = i; S.fairyLeft = 3; S.out.push({ e: 'fairy', s: i }); }
 function hop(S, i, to) { S.seats[i].at = to; S.out.push({ e: 'fly', s: i, to }); }   // 飛んで動く（着いた時のことは起きない）
 
+// ---------- 新幹線 ----------
+// 決まりの版が23からの旅では、出た目ちょうどの駅にだけ止まれる（その前の版で始めた旅は「出た目までの駅を選べる」のまま）
+const SHINX = 23, shinExact = S => S.cfg.v >= SHINX, shinOpts = (S, from, n) => shinExact(S) ? M.shinExact(from, n) : M.shinReach(from, n);
+// コンピューターが乗るかどうか：さいころ1〜6のそれぞれで、いちばん目的地に近づける駅を見て、平均で5マスぶん近づけるなら乗る
+const shinWorth = (S, from, far, d) => { let t = 0; for (let n = 1; n <= 6; n++) t += Math.max(...M.shinExact(from, n).map(o => far - d[o.to])); return t >= 30; };
+
 // ---------- 進めるマス ----------
 // ちょうど n 歩（来た道をすぐには戻らない。行き止まりは戻れる）。目的地も、数がぴったりの時だけ止まれる（通りすぎるだけでは着かない）
 function options(S, from, n) {
@@ -546,7 +552,8 @@ function happen(S, m) {
 // ---------- 旅のとちゅうで、決まりの版を上げる ----------
 // ひとり旅のつづきを新しい版で開いた時に使う。もう出ないカードは、手持ちから売り値で引き取る
 function upgrade(S, v) {
-  if (!S || !Number.isInteger(v) || v <= S.cfg.v) return false; S.cfg.v = v; if (S.phase === 'over') return true;
+  if (!S || !Number.isInteger(v) || v <= S.cfg.v) return false; const was = S.cfg.v; S.cfg.v = v; if (S.phase === 'over') return true;
+  if (was < SHINX && v >= SHINX && S.phase === 'move' && S.fly === 'shin' && S.dice && S.dice.length) S.opts = shinOpts(S, S.seats[S.turn].at, S.dice[0]);   // 新幹線に乗って行き先を選んでいるとちゅうなら、行き先を新しい決まりで出し直す
   S.seats.forEach((p, i) => { for (let k = p.cards.length - 1; k >= 0; k--) { const c = p.cards[k]; if (live(S, c)) continue; const gain = cardSell(c); p.cards.splice(k, 1); p.money += gain; S.out.push({ e: 'gone', s: i, card: c, gain }); } });
   return true;
 }
@@ -563,7 +570,7 @@ function apply(S, ev) {
   if (S.phase === 'turn') {
     if (k === 'r') { S.q++; goMove(S, throwDice(S, 1)); return true; }
     if (k === 'c') { if (!useCard(S, x, y)) return false; S.q++; return true; }
-    if (k === 'x') { const v = fare(S, 'shin'); if (!nodes[p.at].shin || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); const d = throwDice(S, 1); S.dice = d; S.opts = M.shinReach(p.at, d[0]); S.fly = 'shin'; S.phase = 'move'; S.out.push({ e: 'roll', s: i, dice: d, shin: true }); return true; }
+    if (k === 'x') { const v = fare(S, 'shin'); if (!nodes[p.at].shin || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); const d = throwDice(S, 1); S.dice = d; S.opts = shinOpts(S, p.at, d[0]); S.fly = 'shin'; S.phase = 'move'; S.out.push({ e: 'roll', s: i, dice: d, shin: true }); return true; }
     if (k === 'f') { const v = fare(S, 'air'); if (!nodes[p.at].air || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); goFly(S, M.airports, 'air'); return true; }
     return false;
   }
@@ -637,7 +644,7 @@ function think(S, i) {
     }
     if (lv > 0 || luck(S, 'ride') < 0.12) {             // 遠い時は、飛行機や新幹線に乗る
       if (here.air && p.money >= fare(S, 'air') * 3 && far >= 18) { const a = M.airports.filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0]; if (far - d[a] >= 12) return ev('f'); }
-      if (here.shin && p.money >= fare(S, 'shin') * 2 && far >= 8 && M.shinReach(p.at, 3).some(o => far - d[o.to] >= 6)) return ev('x');
+      if (here.shin && p.money >= fare(S, 'shin') * 2 && far >= 8 && (shinExact(S) ? shinWorth(S, p.at, far, d) : M.shinReach(p.at, 3).some(o => far - d[o.to] >= 6))) return ev('x');
     }
     return ev('r');
   }
@@ -684,5 +691,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, upgrade, live, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, upgrade, live, shinExact, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);

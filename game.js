@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 22, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const RULE = 18, SELL = 20, UP = 21, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。みんなで遊ぶ部屋は、作った版の決まりのまま）
+const VER = 23, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const RULE = 18, SELL = 20, UP = 23, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -190,7 +190,7 @@ function show() {
     else if (o.e === 'dest') { const n = M.nodes[o.node]; step({ dur: 2200, tap: 1, start: () => { V.dest = o.node; camMode = 'dest'; banner({ title: o.why ? `目的地が「${n.name}」に変わった！` : `次の目的地は「${n.name}」！`, text: `${n.area}　一番のりの賞金 ${fmt(S().bonus)}`, color: '#ff5f8d' }); snd.dest(); }, end: () => { banner(null); camMode = 'follow'; } }); }
     else if (o.e === 'roll') step({ dur: 1150, start: () => { nearby(o.s); dice = { vals: o.dice, t0: now(), shin: o.shin }; snd.dice(); }, update: u => { if (u > 0.62 && dice && !dice.done) { dice.done = true; snd.stop(); } }, end: () => { dice = null; } });
     else if (o.e === 'walk') { const p = o.path, n = p.length - 1; if (!n) continue; const bd = p.findIndex((id, i) => i < n && !M.nodes[id].cruise && M.nodes[p[i + 1]].cruise); if (bd >= 0 && !s.seats[o.s].cpu && !s.seats[o.s].away && voyageFresh(s)) voyageStep(o.s, ...voyagePlan(p, bd, n)); let last = 0, horn = false; step({ move: true, dur: Math.min(3200, 190 * n), skip: false, start: () => { nearby(o.s); V.path = p; V.tok[o.s].moving = true; }, update: u => { const f = u * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); q.lift = Math.sin(v * Math.PI) * 9; q.ride = a.cruise || b.cruise ? 'ship' : null; if (q.ride && !horn) { horn = true; snd.ship(); } if (Math.floor(f) > last) { last = Math.floor(f); snd.step(last); } }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.lift = 0; q.moving = false; q.ride = rideAt(p[n]); V.path = null; } }); }
-    else if (o.e === 'ride') { const p = o.path, n = p.length - 1; step({ move: true, dur: Math.min(2600, 800 + 420 * n), skip: false, start: () => { nearby(o.s); snd.shin(); V.path = p; const q = V.tok[o.s]; q.moving = true; q.ride = 'train'; }, update: u => { const e = u * u * (3 - 2 * u), f = e * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.moving = false; q.ride = null; V.path = null; } }); }
+    else if (o.e === 'ride') { const p = o.path, n = p.length - 1; if (!n) continue; step({ move: true, dur: Math.min(2600, 800 + 420 * n), skip: false, start: () => { nearby(o.s); snd.shin(); V.path = p; const q = V.tok[o.s]; q.moving = true; q.ride = 'train'; }, update: u => { const e = u * u * (3 - 2 * u), f = e * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.moving = false; q.ride = null; V.path = null; } }); }
     else if (o.e === 'board') step({ dur: 500, start: () => { nearby(o.s); toast(o.k === 'gate' ? 'どこでも改札がひらいた！' : `${who}さんは 飛行機に乗ります`); } });
     else if (o.e === 'fly') { const kind = o.k === 'air' || o.k === 'sky' ? 'plane' : o.k === 'gate' ? null : 'balloon'; step({ move: true, dur: kind === 'plane' ? 2000 : 1500, start: () => { nearby(o.s); (kind === 'plane' ? snd.jet : o.k === 'gate' ? snd.magic : snd.fly)(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; q.ride = kind; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 130; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; q.ride = null; } }); }
     else if (o.e === 'swap') step({ move: true, dur: 1300, start: () => { nearby(o.s); snd.fly(); for (const i of [o.s, o.to]) V.tok[i].from = { x: V.tok[i].x, y: V.tok[i].y }; }, update: u => { for (const [i, j] of [[o.s, o.to], [o.to, o.s]]) { const q = V.tok[i], b = V.tok[j].from; q.x = mix(q.from.x, b.x, u); q.y = mix(q.from.y, b.y, u); q.lift = Math.sin(u * Math.PI) * 90; } }, end: () => { for (const i of [o.s, o.to]) V.tok[i].lift = 0; } });
@@ -325,7 +325,7 @@ function camera(dt) {
   const k = 1 - Math.exp(-dt * 7); cam.x = mix(cam.x, to.x, k); cam.y = mix(cam.y, to.y, k); cam.z = mix(cam.z, to.z, k);
 }
 
-// ---------- さいころの絵 ----------  1こだけの時は、目を見ればわかるので数字は出さない（2こ以上の合計と、新幹線の「◯駅まで」だけ出す）
+// ---------- さいころの絵 ----------  1こだけの時は、目を見ればわかるので数字は出さない（2こ以上の合計と、新幹線の「◯駅先へ」だけ出す。前の版で作った部屋は「◯駅まで」）
 let dice = null; const PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
 function drawDice() {
   if (!dice) return; const u = clamp((now() - dice.t0) / (quick() ? 350 : 700), 0, 1), n = dice.vals.length, z = Math.min(92 * UI, L.view[2] / (n + 1.2)), y = L.view[1] + L.view[3] * 0.4;
@@ -334,7 +334,7 @@ function drawDice() {
     f.save(); f.translate(x, y - Math.abs(Math.sin(u * Math.PI * 2)) * 40 * (1 - u)); f.rotate((1 - u) * (i % 2 ? -5 : 5)); f.fillStyle = 'rgba(0,0,0,.3)'; DR.rr(f, -z / 2 + 4, -z / 2 + 7, z, z, z * 0.2); f.fill(); const q = f.createLinearGradient(0, -z / 2, 0, z / 2); q.addColorStop(0, '#ffffff'); q.addColorStop(1, dice.shin ? '#d6efff' : '#f1ecdc'); f.fillStyle = q; DR.rr(f, -z / 2, -z / 2, z, z, z * 0.2); f.fill(); f.strokeStyle = dice.shin ? '#3fa9ff' : '#c9c4e6'; f.lineWidth = 3; f.stroke();
     for (const [a, b] of PIPS[face]) { f.fillStyle = face === 1 ? '#e8344f' : '#24307a'; f.beginPath(); f.arc(a * z * 0.26, b * z * 0.26, z * (face === 1 ? 0.13 : 0.085), 0, TAU); f.fill(); } f.restore();
   });
-  if (u >= 1 && (dice.shin || n > 1)) DR.outlined(f, dice.shin ? `新幹線で ${dice.vals[0]}駅まで！` : `合わせて ${dice.vals.reduce((a, b) => a + b, 0)}！`, L.view[0] + L.view[2] / 2, y + z * 0.95, 30 * UI, dice.shin ? '#8ff0ff' : '#ffe27a');
+  if (u >= 1 && (dice.shin || n > 1)) DR.outlined(f, dice.shin ? (S() && E.shinExact(S()) ? `新幹線で ${dice.vals[0]}駅先へ！` : `新幹線で ${dice.vals[0]}駅まで！`) : `合わせて ${dice.vals.reduce((a, b) => a + b, 0)}！`, L.view[0] + L.view[2] / 2, y + z * 0.95, 30 * UI, dice.shin ? '#8ff0ff' : '#ffe27a');
 }
 
 // ---------- 大きな知らせの札 ----------
@@ -366,8 +366,10 @@ let avs = [];
 function anim(w, h, draw) { const c = el('canvas'), d = 2 * (UI > 1 ? 1.5 : 1), q = c.getContext('2d'), one = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); draw(q, t); }; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; setTimeout(() => avs.push({ cv: c, draw: one }), 0); one(1); return c; }   // 動く小さな絵
 function avatar(char, w, h, z, mv, eye) { const t0 = now(), c = anim(w, h, (q, t) => HAI.who(q, char, w / 2, h - 3, z, mv, (now() - t0) / 1000, t + char, eye)); c.style.width = c.style.height = ''; return c; }
 const chips = [];
+// 上の札の名前の色：キャラのイメージカラー（もとーきぃ＝黄緑／りょーちゃん＝オレンジ寄りの赤／みにぃ＝ピンク／ひろぱ＝ミント／みっきぃ＝赤／どなるどぅ＝黄色／べいまっくすー＝白）。人がつけた名前でも、キャラの色で出す
+const NAMECOL = ['#b4f25e', '#ffa57c', '#ff9fd2', '#6fead2', '#ff5a70', '#ffe45e', '#ffffff'];
 function playersUI() {
-  const s = S(), B = $('players'), k = s.seats.map(x => x.char + label(s.seats.indexOf(x))).join(); if (B.dataset.k !== k) { B.dataset.k = k; B.replaceChildren(); chips.length = 0; s.seats.forEach((p, i) => { const d = el('button', 'pl'); d.type = 'button'; d.style.setProperty('--c', DR.COL[i]); const em = el('em'), n = el('div', 'n'), m = el('div', 'm'), a = el('div', 'a'); d.append(em, avatar(p.char, 30, 32, 0.27, 'idle', 'n'), n, m, a); d.addEventListener('click', () => { snd.tap(); owned(i); }); B.append(d); chips.push({ d, em, n, m, a }); }); }
+  const s = S(), B = $('players'), k = s.seats.map(x => x.char + label(s.seats.indexOf(x))).join(); if (B.dataset.k !== k) { B.dataset.k = k; B.replaceChildren(); chips.length = 0; s.seats.forEach((p, i) => { const d = el('button', 'pl'); d.type = 'button'; d.style.setProperty('--c', DR.COL[i]); d.style.setProperty('--n', NAMECOL[p.char] || '#dfe1ff'); const em = el('em'), n = el('div', 'n'), m = el('div', 'm'), a = el('div', 'a'); d.append(em, avatar(p.char, 30, 32, 0.27, 'idle', 'n'), n, m, a); d.addEventListener('click', () => { snd.tap(); owned(i); }); B.append(d); chips.push({ d, em, n, m, a }); }); }
   s.seats.forEach((p, i) => { const c = chips[i]; c.d.classList.toggle('turn', V.actor === i); c.n.textContent = label(i) + (i === me ? '★' : ''); c.m.textContent = money(V.money[i]); c.a.textContent = '物件' + E.count(s, i) + 'こ'; c.em.textContent = p.away ? '任' : p.cpu ? 'CP' : ''; });
 }
 const FLY = { air: '飛行機', sky: '空の旅パス', gate: 'どこでも改札' };
@@ -412,7 +414,7 @@ function sync() {
     }
     else if (s.phase === 'move') {
       if (s.fly && s.fly !== 'shin') { say.append(el('b', '', FLY[s.fly] + 'で ひとっとび'), el('br'), '行き先：' + placeName(pick)); add('sub', '一覧から', destList); if (M.nodes[pick].type === 's') add('sub', '物件を見る', () => stationView(pick)); add('main', 'ここへ飛ぶ', () => play('m', pick)); }
-      else { const sum = s.dice.reduce((a, b) => a + b, 0); say.append(el('b', '', s.fly ? `新幹線で ${sum}駅まで進めます` : `${sum}マス進めます`), el('br'), '行き先：' + placeName(pick)); const far = M.dist(s.dest)[p.at]; if (!s.fly && far < sum && !s.opts.some(o => o.to === s.dest)) say.append(el('small', '', `目的地は通りすぎます（ぴったり${far}で到着）`)); add('sub', 'おすすめ', () => { pick = hint(); camMode = 'follow'; }); if (M.nodes[pick].type === 's') add('sub', '物件を見る', () => stationView(pick)); add('main', pick === s.dest ? '目的地へ出発！' : 'ここに進む', () => play('m', pick)); }
+      else { const sum = s.dice.reduce((a, b) => a + b, 0); say.append(el('b', '', s.fly ? (E.shinExact(s) ? `新幹線で ちょうど${sum}駅先へ` : `新幹線で ${sum}駅まで進めます`) : `${sum}マス進めます`), el('br'), '行き先：' + placeName(pick)); const far = M.dist(s.dest)[p.at]; if (!s.fly && far < sum && !s.opts.some(o => o.to === s.dest)) say.append(el('small', '', `目的地は通りすぎます（ぴったり${far}で到着）`)); add('sub', 'おすすめ', () => { pick = hint(); camMode = 'follow'; }); if (M.nodes[pick].type === 's') add('sub', '物件を見る', () => stationView(pick)); add('main', pick === s.dest ? '目的地へ出発！' : 'ここに進む', () => play('m', pick)); }
     }
     else if (s.phase === 'shop') { if (!shopHidden) { shopView(); say.append('お買い物中'); } else { say.append(here.name + (here.dream ? '' : '駅') + 'にいます'); add('sub', 'お店を見る', () => { shopHidden = false; }); add('main', '番をおわる', () => play('e')); } }
     else if (s.phase === 'pick' || s.phase === 'game') { askView(); say.append(s.phase === 'game' ? 'ミニゲーム中' : 'どれにするか えらんでね'); }
@@ -792,7 +794,7 @@ const lookAt = id => { const n = M.nodes[id]; manual = { x: n.x, y: n.y, z: base
 function rideSure(kind) {
   const B = $('sureBox'), s = S(), p = s.seats[me], v = E.fare(s, kind), shin = kind === 'shin', close = () => $('sure').classList.remove('on');
   head(B, shin ? '新幹線に乗りますか？' : '飛行機に乗りますか？', `料金は ${money(v)} です`);
-  const why = el('p', 'c'); why.append(shin ? 'さいころを1つ振って、出た目の数だけ' : '空港のある駅の中から、', el('br'), shin ? '先の新幹線の駅まで進めます。' : '行き先を選んで飛べます。'); B.append(why);
+  const why = el('p', 'c'); const exact = shin && E.shinExact(s); why.append(exact ? 'さいころを1つ振って、出た目の数' : shin ? 'さいころを1つ振って、出た目の数だけ' : '空港のある駅の中から、', el('br'), exact ? 'ちょうど先の新幹線の駅へ進みます。' : shin ? '先の新幹線の駅まで進めます。' : '行き先を選んで飛べます。'); if (exact) why.append(el('br'), el('small', '', '（とちゅうの駅では おりられません）')); B.append(why);
   const m = el('p', 'c tags'); m.append(el('em', '', `持ち金 ${money(p.money)}`), el('em', '', `乗ったあと ${money(p.money - v)}`)); B.append(m);
   const r = el('div', 'row'); r.style.marginTop = '10px'; r.append(btn('sub', 'やめる', close), btn('main', shin ? '乗る' : '飛ぶ', () => { close(); play(shin ? 'x' : 'f'); })); B.append(r); $('sure').classList.add('on');
 }

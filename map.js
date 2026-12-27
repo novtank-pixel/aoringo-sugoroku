@@ -455,6 +455,8 @@ function shinReach(from, n) {
   for (let k = 0; k < n; k++) { const nx = []; for (const a of front) for (const b of shinNext[a]) if (!seen.has(b)) { seen.set(b, seen.get(a).concat(b)); nx.push(b); } front = nx; }
   seen.delete(from); return [...seen.entries()].map(([to, path]) => ({ to, path })).sort((a, b) => a.to - b.to);
 }
+// 新幹線で from から、ちょうど n 駅先の駅と、その道すじ（とちゅうの駅では降りられない。終点での折り返しもない）。版23からの旅の決まり
+function shinExact(from, n) { const l = shinReach(from, n).filter(o => o.path.length === n + 1); return l.length ? l : [{ to: from, path: [from] }]; }   // 行ける駅がなければ、その場にとどまる（今の路線では起きない）
 // 重なりそうなマスを、少しずつ離す（駅は大きく、間のマスは小さく動く）。決まった計算なので、どのスマホでも同じ形になる
 for (const n of nodes) { n.x0 = n.x; n.y0 = n.y; }           // ほぐす前の場所（海岸線を作る道具が使う）
 for (let k = 0; k < 140; k++) for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
@@ -472,5 +474,5 @@ function dist(from) {
 if (dist(0).some(v => v > 900)) throw new Error('つながっていないマスがある');
 const unflat = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
 const dense = (poly, step) => { const out = []; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / step)); for (let k = 0; k < n; k++) out.push(proj(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n)); }); return out; };
-root.TMAP = { nodes, stations, props, links, byName, dist, proj, CAT, AREAS, areas, WHO, shinNext, shinLinks, shinReach, airports: stations.filter(s => s.air).map(s => s.id), marks: MARK, land: LANDXY.map(unflat), lake: unflat(LAKEXY), far: FARXY.map(unflat), fuji: (() => { const q = ['甲府', '河口湖', '箱根', '静岡'].map(n => nodes[byName[n]]); return [q.reduce((a, n) => a + n.x, 0) / 4 - 8, q.reduce((a, n) => a + n.y, 0) / 4 + 72]; })(), dream: dense(DLAND, 0.5), dreamAt: proj(...dl(0, 0)), isle: byName['ひみつの島'], resort: Array.from({ length: 120 }, (_, i) => { const a = i * 3, c = Math.max(0, Math.cos((a - 20) * Math.PI / 180)); return proj(...dl(a, 238 + 160 * c * c)); }), CRUISE, cruise: [byName['舞浜'], ...nodes.filter(n => n.cruise).map(n => n.id), byName['夢の国ゲート']] };
+root.TMAP = { nodes, stations, props, links, byName, dist, proj, CAT, AREAS, areas, WHO, shinNext, shinLinks, shinReach, shinExact, airports: stations.filter(s => s.air).map(s => s.id), marks: MARK, land: LANDXY.map(unflat), lake: unflat(LAKEXY), far: FARXY.map(unflat), fuji: (() => { const q = ['甲府', '河口湖', '箱根', '静岡'].map(n => nodes[byName[n]]); return [q.reduce((a, n) => a + n.x, 0) / 4 - 8, q.reduce((a, n) => a + n.y, 0) / 4 + 72]; })(), dream: dense(DLAND, 0.5), dreamAt: proj(...dl(0, 0)), isle: byName['ひみつの島'], resort: Array.from({ length: 120 }, (_, i) => { const a = i * 3, c = Math.max(0, Math.cos((a - 20) * Math.PI / 180)); return proj(...dl(a, 238 + 160 * c * c)); }), CRUISE, cruise: [byName['舞浜'], ...nodes.filter(n => n.cruise).map(n => n.id), byName['夢の国ゲート']] };
 })(typeof window !== 'undefined' ? window : globalThis);
