@@ -575,5 +575,5 @@ function map(g, cam, W, H, S, v, t) {
   g.restore();
   weather(g, W, H, t, se, v.calm);
 }
-return { map, tanuki, fairy, ship, train, plane, chest, art, star, glow, txt, outlined, rr, COL, FONT, RAINBOW };
+return { landPath, MARKS, map, tanuki, fairy, ship, train, plane, chest, art, star, glow, txt, outlined, rr, COL, FONT, RAINBOW };
 })();

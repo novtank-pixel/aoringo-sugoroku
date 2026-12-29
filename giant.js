@@ -1,10 +1,10 @@
-// てつたびナイト：影の大王の「巨大化」。画面いっぱいの登場・大あばれ8種・おわりの場面と、地図の上の巨大な姿。
+// てつたびナイト：影の大王の「巨大化」。画面いっぱいの登場・大あばれ9種・おわりの場面と、地図の上の巨大な姿。
 // 絵と音の合図だけ（旅の計算には関わらない）。場面も動きも、このゲーム用に作ったもの。
 // AOGIANT.start({ kind, char, col, seats:[キャラ…], seat, to:[…], title, n, hits, level, fast, calm, sfx }) → 毎こま step(dt, f, W, H, t) → stop()
 window.AOGIANT = (() => {
 'use strict';
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, u) => a + (b - a) * u, rnd = (a, b) => a + Math.random() * (b - a), ease = u => 1 - Math.pow(1 - clamp(u, 0, 1), 3), ss = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
-const LENS = { on: 6.2, mini: 6.2, drum: 3.8, parade: 4, swallow: 3.8, cards: 3.4, wheel: 4, steps: 3.6, leap: 3.4, quake: 3.4, magic: 3, stop: 2.8, off: 3.6 };
+const LENS = { on: 6.2, mini: 6.2, drum: 3.8, parade: 4, swallow: 3.8, cards: 3.4, wheel: 4, cup: 3.8, steps: 3.6, leap: 3.4, quake: 3.4, magic: 3, stop: 2.8, off: 3.6 };
 let o = null, T = 0, LEN = 3, did = {}, bits = [], shake = 0, flash = 0;
 const once = k => did[k] ? false : (did[k] = true), DR = () => window.TDRAW;
 function start(q) { stop(); o = q; T = 0; LEN = q.calm ? Math.min(2.2, LENS[q.kind] || 3) : LENS[q.kind] || 3; if (q.calm) T = 0; }
@@ -114,9 +114,10 @@ const SCENE = {
     const { g, W, gy, kz, k, t, cx } = c; if (once('p')) sfx('parade');
     king(g, cx, gy, kz, t, [[-60, -96 + Math.sin(t * 7) * 12], [60, -96 + Math.sin(t * 7 + 2) * 12]]);
     for (let i = 0; i < 11; i++) { const x = ((i / 11 + T * 0.16) % 1.12 - 0.06) * W, y = gy + 8 * k - Math.abs(Math.sin(t * 6 + i)) * 7 * k; DR().tanuki(g, x, y, 0.36 * k, t + i, false); g.fillStyle = i % 2 ? '#ff7a5a' : '#ffd45a'; g.globalAlpha *= 0.9; oval(g, x + 13 * k, y - 32 * k, 6 * k, 8 * k); g.globalAlpha /= 0.9; }
-    const r = o.seats.map((q, i) => i).filter(i => i !== o.seat), y2 = gy + 92 * k; who(g, o.char, W * 0.13, y2, 0.56 * k, 'cry', t, 'cry');
+    const r = o.town ? [] : o.seats.map((q, i) => i).filter(i => i !== o.seat), y2 = gy + 92 * k; who(g, o.char, W * 0.13, y2, 0.56 * k, 'cry', t, 'cry');
     r.forEach((s, j) => who(g, o.seats[s], W * (0.42 + j * 0.23), y2, 0.52 * k, T > 1.4 ? 'cheer' : 'idle', t, 'joy'));
-    for (let i = 0; i < 27; i++) { const u = (T - 0.7 - i * 0.075) / 0.85; if (u <= 0 || u >= 1) continue; const x = mix(W * 0.13, W * (0.42 + (i % 3) * 0.23), u), y = y2 - 50 * k - Math.sin(u * Math.PI) * 120 * k; coin(g, x, y, 8 * k, t * 9 + i); }
+    if (o.town) for (let j = 0; j < 4; j++) house(g, W * (0.4 + j * 0.165), y2 + 2 * k - (T > 1.4 ? Math.abs(Math.sin(t * 7 + j)) * 6 * k : 0), 1.05 * k, j);   // 町にばらまく（ほかの人には くばらない）
+    for (let i = 0; i < 27; i++) { const u = (T - 0.7 - i * 0.075) / 0.85; if (u <= 0 || u >= 1) continue; const x = mix(W * 0.13, o.town ? W * (0.4 + (i % 4) * 0.165) : W * (0.42 + (i % 3) * 0.23), u), y = y2 - 50 * k - Math.sin(u * Math.PI) * 120 * k; coin(g, x, y, 8 * k, t * 9 + i); }
     if (T > 0.8 && once('c')) sfx('coins');
   },
   swallow(c) {                                         // 物件が、口の中へすいこまれる
@@ -138,9 +139,20 @@ const SCENE = {
     const l = o.seats.map((ch, i) => { const b = a + i * TAU / 4; return { ch, i, x: cx + Math.cos(b) * rx, y: y0 + Math.sin(b) * ry, d: Math.sin(b), b }; }).sort((p, q) => p.d - q.d);
     for (const q of l) { const z = 0.5 * k * (1 + q.d * 0.16), hop = Math.sin(a * 4 + q.i * 2) * 7 * k; g.strokeStyle = '#ffd94f'; g.lineWidth = 4 * k; g.beginPath(); g.moveTo(q.x, q.y + 6 * k); g.lineTo(q.x, q.y - 104 * z); g.stroke(); g.fillStyle = DR().COL[q.i]; oval(g, q.x, q.y + 4 * k + hop * 0.4, 25 * z * 1.6, 9 * z * 1.6); who(g, q.ch, q.x, q.y + hop, z, 'idle', t, 'worry'); }
   },
+  cup(c) {                                             // ぐるぐるカップ：ついている人だけが、目がまわる
+    const { g, W, H, gy, kz, k, t, cx } = c, a = Math.pow(clamp(T / 3.1, 0, 1), 1.5) * TAU * 5, y0 = gy + 66 * k, sw = Math.sin(a) * 16 * k * clamp(3.2 - T, 0, 1); if (once('m')) sfx('organ');
+    king(g, cx, gy - 26 * k, kz * 0.86, t, [[-38 + Math.sin(a) * 14, -34 + Math.cos(a) * 8], [38 + Math.sin(a) * 14, -34 - Math.cos(a) * 8]]);
+    g.fillStyle = '#5a1f5a'; oval(g, cx, y0 + 14 * k, 104 * k, 24 * k); g.fillStyle = '#ff9fd2'; oval(g, cx, y0 + 9 * k, 104 * k, 24 * k); g.fillStyle = '#fff0fa'; oval(g, cx, y0 + 7 * k, 90 * k, 18 * k);
+    g.save(); g.translate(cx + sw, y0); g.rotate(Math.sin(a * 0.5) * 0.12 * clamp(3.2 - T, 0, 1)); g.save(); g.scale(T < 3.1 ? Math.cos(a) < 0 ? -1 : 1 : 1, 1); who(g, o.char, 0, -8 * k, 0.62 * k, T > 3 ? 'cry' : 'idle', t, 'cry'); g.restore();
+    g.fillStyle = '#8fd3ff'; g.beginPath(); g.moveTo(-46 * k, -32 * k); g.quadraticCurveTo(-42 * k, 8 * k, -20 * k, 10 * k); g.lineTo(20 * k, 10 * k); g.quadraticCurveTo(42 * k, 8 * k, 46 * k, -32 * k); g.quadraticCurveTo(0, -20 * k, -46 * k, -32 * k); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.stroke();
+    g.save(); g.clip(); for (let i = 0; i < 8; i++) { const b = a + i * TAU / 8; if (Math.cos(b) > 0) { g.fillStyle = i % 2 ? '#ffe27a' : '#ff6b8b'; DR().star(g, Math.sin(b) * 40 * k, -10 * k, 6 * k * Math.cos(b) + 1, 0); } } g.restore();
+    const hx = Math.cos(a) * 48 * k; g.strokeStyle = '#8fd3ff'; g.lineWidth = 7 * k; if (Math.sin(a) > 0) { g.beginPath(); g.ellipse(hx, -12 * k, 10 * k * Math.abs(Math.cos(a)) + 2, 12 * k, 0, 0, TAU); g.stroke(); } g.restore();
+    if (T > 1) { g.save(); g.globalAlpha *= clamp(T - 1, 0, 1); for (let i = 0; i < 5; i++) { const b = t * 4 + i * TAU / 5; g.fillStyle = '#ffe27a'; DR().star(g, cx + sw + Math.cos(b) * 40 * k, y0 - 82 * k + Math.sin(b) * 9 * k, 6 * k, t * 3 + i); } g.restore(); }
+    if (T > 2.9) big(g, 'ぐるぐる〜…', W > H ? W * 0.18 : cx, W > H ? H * 0.32 : H * 0.2, 36 * k, '#fff0c8', W > H ? W * 0.3 : W * 0.8, ease((T - 2.9) / 0.25));
+  },
   steps(c) {                                           // のっし、のっし：足あとが、影のマスになる
     const { g, W, gy, kz, k, t } = c, n = 5, gap = 0.52, i = Math.floor((T - 0.3) / gap), u = ((T - 0.3) / gap) % 1, X = j => W * (0.1 + 0.8 * j / (n - 1)), w = clamp((T - 0.3) / gap, 0, n - 1), y = -Math.abs(Math.sin(w * Math.PI)) * 34 * k;
-    for (let j = 0; j < n; j++) if (T > 0.3 + j * gap) { const e = ease((T - 0.3 - j * gap) / 0.3); g.fillStyle = '#0a0214'; oval(g, X(j), gy + (24 + (j % 2) * 30) * k, 46 * k * e, 17 * k * e); g.fillStyle = 'rgba(165,92,255,.55)'; oval(g, X(j), gy + (24 + (j % 2) * 30) * k, 34 * k * e, 11 * k * e); g.fillStyle = '#ff6b8b'; for (const s of [-1, 1]) circ(g, X(j) + s * 9 * k, gy + (22 + (j % 2) * 30) * k, 3 * k * e); }
+    for (let j = 0; j < n; j++) if (T > 0.3 + j * gap) { const e = ease((T - 0.3 - j * gap) / 0.3); g.fillStyle = '#0a0214'; oval(g, X(j), gy + (24 + (j % 2) * 30) * k, 46 * k * e, 17 * k * e); g.fillStyle = 'rgba(165,92,255,.55)'; oval(g, X(j), gy + (24 + (j % 2) * 30) * k, 34 * k * e, 11 * k * e); g.fillStyle = '#ff6b8b'; if (!o.own) for (const s of [-1, 1]) circ(g, X(j) + s * 9 * k, gy + (22 + (j % 2) * 30) * k, 3 * k * e); }
     if (T > 0.3 && i < n && once('s' + i)) { boom(14, 0.05); sfx('stomp', 1); puff(X(i), gy + 20 * k, 10, '#7a3fc0', 240, 80); }
     king(g, mix(X(0), X(n - 1), w / (n - 1)), gy + 12 * k + y, kz * 0.8, t, [[-56, -62 + Math.sin(w * Math.PI) * 16], [56, -62 - Math.sin(w * Math.PI) * 16]]); who(g, o.char, W * 0.5, gy + 112 * k, 0.5 * k, 'cry', t, 'cry'); void u;
   },
