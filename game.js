@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 33, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const RULE = 18, SELL = 20, UP = 33, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。版29で、空港とカード売り場を、駅とは別のマスにした（飛行機は空港のマスから空港のマスへ。カードの買い物は売り場のマスで）。みんなで遊ぶ部屋は、作った版の決まりのまま）
+const VER = 34, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const RULE = 18, SELL = 20, UP = 34, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。版29で、空港とカード売り場を、駅とは別のマスにした（飛行機は空港のマスから空港のマスへ。カードの買い物は売り場のマスで）。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -85,6 +85,10 @@ const snd = {
   leap: () => { tone(160, 0.9, 0.24, 0, 'triangle', 1100); hiss(1.0, 0.28, 0, 400, 3600, 'bandpass'); },
   quake: () => fanfare(2.6, () => { tone(80, 1.0, 0.36, 0, 'sine', 24); tone(300, 0.4, 0.2, 0, 'triangle', 70); tone(150, 1.5, 0.1, 0.05, 'sawtooth', 62); hiss(2.0, 0.3, 0, 900, 160, 'lowpass'); for (let i = 0; i < 14; i++) hiss(0.08, 0.1 - i * 0.005, 0.15 + i * 0.12, 700 + (i * 331) % 900, 400, 'bandpass'); }),
   deflate: () => fanfare(2.6, () => { tone(620, 1.7, 0.06, 0.6, 'square', 120); tone(636, 1.7, 0.05, 0.6, 'sawtooth', 118); hiss(1.8, 0.12, 0.6, 5200, 1100, 'bandpass'); }),
+  boing: () => { tone(260, 0.16, 0.16, 0, 'triangle', 620); tone(620, 0.2, 0.12, 0.15, 'triangle', 380); tone(420, 0.16, 0.08, 0.34, 'triangle', 560); },
+  minipop: () => fanfare(0.9, () => { tone(240, 0.16, 0.7, 0, 'triangle', 1300); tone(300, 0.12, 0.4, 0, 'square', 900); hiss(0.4, 0.6, 0, 2600, 700, 'bandpass'); drum(0.4); tone(1400, 0.6, 0.14, 0.1, 'triangle', 300); chime([91, 96, 100], 0.06, 0.05, 0.25); }),
+  toy: () => { seq([88, 91, 88, 93], 0.09, 0.08, 'sine'); tone(980, 0.08, 0.06, 0.4, 'triangle', 1400); tone(1100, 0.1, 0.06, 0.52, 'triangle', 1500); },   // ちび大王の足音とおもちゃの笛
+  wah: () => { for (let i = 0; i < 4; i++) { tone(620, 0.16, 0.09, i * 0.3, 'triangle', 880); tone(880, 0.16, 0.09, i * 0.3 + 0.14, 'triangle', 540); } },
   win: () => fanfare(2.8, () => { roll(0.45, 0.07); for (const [n, at, len] of [[67, 0.45, 0.13], [72, 0.6, 0.13], [76, 0.75, 0.13], [79, 0.9, 0.3], [77, 1.26, 0.15], [79, 1.43, 0.15], [81, 1.6, 0.3], [79, 1.96, 0.14], [84, 2.14, 1.0]]) { horn(n, len, 0.055, at); horn(n + 4, len, 0.035, at); horn(n + 7, len, 0.035, at); drum(0.13, at); } cymbal(0.09, 2.14, 1.3); }),
   news: () => fanfare(1.6, () => chime([76, 80, 83, 88], 0.2, 0.09)),
   fly: () => { tone(220, 1.1, 0.07, 0, 'sine', 1800); tone(226, 1.1, 0.04, 0.03, 'triangle', 1850); hiss(1.2, 0.09, 0, 400, 6000, 'bandpass'); seq([88, 91, 96], 0.07, 0.05, 'sine', 1.0); },
@@ -132,7 +136,7 @@ function music() {
     if (n && n.cruise) k = 'cruise'; else if (n && AREA_SONG[n.area]) k = AREA_SONG[n.area];
     if (V.year === s.cfg.years && V.mi >= 9) k = 'sprint';
     if (n && s.fest && s.fest.node === tk.at) k = 'live';
-    if (V.giant ? false : me >= 0 && V.tanuki === me) k = 'tanuki';
+    if (V.giant ? false : me >= 0 && V.tanuki === me) k = V.mini ? 'chibi' : 'tanuki';
     if (me >= 0 && s.phase === 'shop' && s.turn === me && !busy() && !shopHidden) k = 'shop';
     if ((s.phase === 'game' || (s.phase === 'pick' && s.ask && (s.ask.kind === 'chest' || s.ask.kind === 'hl'))) && !busy()) k = 'game';
     if (V.giant && k !== 'game') k = 'giant';   // 巨大化の間は、だれの番でも、どこにいても大王の曲
@@ -158,7 +162,7 @@ const rideAt = id => M.nodes[id].cruise ? 'ship' : null;
 function syncV() {
   const s = S(); if (!s) return;
   V.tok = s.seats.map(p => { const n = M.nodes[p.at]; return { x: n.x, y: n.y, char: p.char, lift: 0, moving: false, at: p.at, ride: rideAt(p.at) }; });
-  V.money = s.seats.map(p => p.money); V.dest = s.dest; V.tanuki = s.tanuki; V.fairy = s.fairy; V.shield = s.seats.map(p => p.shield > 0); V.rest = s.seats.map(p => p.rest > 0); V.actor = s.turn; V.mi = s.mi; V.year = s.year; V.path = null; V.giant = s.giant || 0; V.big = false; key = '';
+  V.money = s.seats.map(p => p.money); V.dest = s.dest; V.tanuki = s.tanuki; V.fairy = s.fairy; V.shield = s.seats.map(p => p.shield > 0); V.rest = s.seats.map(p => p.rest > 0); V.actor = s.turn; V.mi = s.mi; V.year = s.year; V.path = null; V.giant = s.giant || 0; V.mini = s.mini || 0; V.big = false; key = '';
 }
 // 表示の速さ：みんなで遊ぶ時は全員同じ（ふつう）。ひとり旅の時だけ選べる。hold＝表示で止める時間の倍率、quick＝動きも速くする。move の付いた演出＝コマが動くもの（止めている表示ではない）
 const SPEEDS = ['ふつう', 'はやい', 'とてもはやい'], SPEED_NOTE = ['お知らせはタップで進む', 'お知らせは自動で進む', '動きも速い'], speed = () => link.local ? clamp(P.speed | 0, 0, 2) : 0, hold = () => [2, 1, 0.5][speed()], quick = () => speed() === 2;
@@ -228,7 +232,7 @@ function rocketSteps(i, to, who) {
 // 巨大化の大あばれ：画面いっぱいの場面（giant.js）を1つ、順番待ちに入れる
 function giantStep(kind, seat, more) {
   const q = Object.assign({ kind, seat, char: S().seats[seat].char, seats: S().seats.map(p => p.char), money: v => money(v), hits: [], n: 0 }, more);
-  step({ move: true, dur: (calm ? 2.2 : AOGIANT.LENS[kind]) * 1000, start: () => { banner(null); $('toast').classList.remove('on'); nearby(seat); if (P.se) AOBGM.duck(0.45); if (kind === 'on') { cue('giant', 12); V.tanuki = seat; } AOGIANT.start(Object.assign(q, { fast: quick(), calm, sfx: { beat: snd.beat, stomp: snd.stomp, roar: snd.roar, drum: snd.bigdrum, parade: snd.festival, coins: () => coins(20, 0.04), wind: snd.wind, gulp: snd.gulp, burp: snd.burp, organ: snd.organ, leap: snd.leap, quake: snd.quake, magic: snd.magic, guard: snd.fairy, deflate: snd.deflate, relief: snd.good } })); }, end: () => { AOGIANT.stop(); AOBGM.duck(1); } });   // 場面の間は、効果音が聞こえるように曲を少し小さくする
+  step({ move: true, dur: (calm ? 2.2 : AOGIANT.LENS[kind]) * 1000, start: () => { banner(null); $('toast').classList.remove('on'); nearby(seat); if (P.se) AOBGM.duck(0.45); if (kind === 'on' || kind === 'mini') { cue('giant', 12); V.tanuki = seat; } /* 変身：どちらになるかは、曲でもわからない */ AOGIANT.start(Object.assign(q, { fast: quick(), calm, sfx: { beat: snd.beat, stomp: snd.stomp, roar: snd.roar, drum: snd.bigdrum, parade: snd.festival, coins: () => coins(20, 0.04), wind: snd.wind, gulp: snd.gulp, burp: snd.burp, organ: snd.organ, leap: snd.leap, quake: snd.quake, magic: snd.magic, guard: snd.fairy, deflate: snd.deflate, relief: snd.good, pop: () => { cue('chibi', 9); snd.minipop(); }, boing: snd.boing } })); }, end: () => { AOGIANT.stop(); AOBGM.duck(1); } });   // 場面の間は、効果音が聞こえるように曲を少し小さくする
 }
 function quakeUI(a) { if (!calm && $('game').animate) $('game').animate(Array.from({ length: 10 }, (_, i) => ({ transform: `translate(${i % 2 ? a : -a}px,${i % 3 ? -a * 0.6 : a * 0.6}px)` })).concat({ transform: 'none' }), { duration: 600 }); }
 function giantText(o, who, pn, sn) {
@@ -243,10 +247,19 @@ function giantText(o, who, pn, sn) {
   if (o.k === 'quake') return { title: '大王の 地ひびき', text: `${o.ids.length}つの物件が、1だんずつ小さくなった！\n${names(o.ids.map(pn))}` };
   return { title: '夢の国の魔法', text: '魔法の光がまぶしくて、あばれられません。' };
 }
+// ちび大王のちょっかい（札だけ。画面いっぱいの場面は、変身した時だけ）
+function miniText(o, who) {
+  if (o.k === 'candy') return ['おやつの おねだり', `わたあめを 買ってあげた。\n−${fmt(o.v)}`, 'n', 'worry', snd.toy];
+  if (o.k === 'cry') return ['泣きだしちゃった！', `風船と おもちゃで、なんとか あやした。\n−${fmt(o.v)}`, 'cry', 'cry', snd.wah];
+  if (o.k === 'coin') return ['小銭を ひろってきた！', `${who}さんに くれました。\n+${fmt(o.v)}`, 'joy', 'cheer', snd.toy];
+  if (o.k === 'nap') return ['おひるねちゅう', '今回は、なにも起きませんでした。', 'sleep', 'idle', snd.sleep];
+  if (o.k === 'card') return ['ひろったカードを くれた！', `${who}さんに、カードを1まい。`, 'joy', 'cheer', snd.toy];
+  return ['おさんぽに いこう！', `${who}さんの手をひいて、\n目的地のほうへ 2マス すすんだ！`, 'joy', 'cheer', snd.toy];
+}
 // 起きたことを、順番に絵と音にする
 function show() {
   const s = S(); if (!s) return; me = mySeat(); const mine = i => i >= 0 && i === me && !s.seats[i].away, ch = i => s.seats[i].char, pn = id => M.props[id].name, sn = id => M.nodes[id].name;
-  let leapTo = -1, flyCard = -1;   // 直前に使ったカード（ロケット花火で飛ぶ時の演出を分ける）
+  let leapTo = -1, walkTo = -1, flyCard = -1;   // 直前に使ったカード（ロケット花火で飛ぶ時の演出を分ける）
   for (const o of arriveFirst(s.out)) {
     const c = o.s != null ? CAST[ch(o.s)] : null, who = o.s != null ? label(o.s) : ''; tapWait = mine(o.s) || mine(o.to) || (o.e === 'takeover' && mine(o.from)) ? 2 : o.s == null || o.e === 'arrive' || o.e === 'tanuki' ? 1 : 0;
     if (o.e === 'begin') banStep({ title: '出発進行！', text: `${s.cfg.years}年の旅がはじまります。\nみんな、福井駅からスタートです。`, char: ch(0), mv: 'wave' }, 2600, () => { snd.whistle(); });
@@ -257,6 +270,7 @@ function show() {
     else if (o.e === 'ride') { const p = o.path, n = p.length - 1; if (!n) continue; step({ move: true, dur: Math.min(2600, 800 + 420 * n), skip: false, start: () => { nearby(o.s); snd.shin(); V.path = p; const q = V.tok[o.s]; q.moving = true; q.ride = 'train'; }, update: u => { const e = u * u * (3 - 2 * u), f = e * n, i = Math.min(n - 1, Math.floor(f)), a = M.nodes[p[i]], b = M.nodes[p[i + 1]], v = f - i, q = V.tok[o.s]; q.x = mix(a.x, b.x, v); q.y = mix(a.y, b.y, v); }, end: () => { const e = M.nodes[p[n]], q = V.tok[o.s]; q.x = e.x; q.y = e.y; q.moving = false; q.ride = null; V.path = null; } }); }
     else if (o.e === 'board') step({ dur: 500, start: () => { nearby(o.s); toast(o.k === 'gate' ? 'どこでも改札がひらいた！' : `${who}さんは 飛行機に乗ります`); } });
     else if (o.e === 'fly' && !o.k && leapTo === o.to) { leapTo = -1; step({ move: true, dur: 1700, start: () => { nearby(o.s); snd.leap(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 210; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; snd.stomp(1); } }); }   // 巨大な大王が、かかえて飛ぶ
+    else if (o.e === 'fly' && !o.k && walkTo === o.to) { walkTo = -1; step({ move: true, dur: 1500, start: () => { nearby(o.s); snd.step(2); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to]; q.x = mix(q.from.x, b.x, u); q.y = mix(q.from.y, b.y, u); q.lift = Math.abs(Math.sin(u * Math.PI * 4)) * 12; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; q.ride = rideAt(o.to); snd.step(5); } }); }   // ちび大王と、手をつないで歩く
     else if (o.e === 'fly' && !o.k && flyCard === E.CI.rocket) { flyCard = -1; rocketSteps(o.s, o.to, who); }
     else if (o.e === 'port') step({ dur: 1000, start: () => { nearby(o.s); toast(mine(o.s) ? `${M.nodes[o.node].name}に つきました。次の番から 飛行機に乗れます` : `${who}さんは ${M.nodes[o.node].name}に つきました`); } });
     else if (o.e === 'fly') { const kind = o.k === 'air' || o.k === 'sky' ? 'plane' : o.k === 'gate' ? null : 'balloon'; step({ move: true, dur: kind === 'plane' ? 2000 : 1500, start: () => { nearby(o.s); (kind === 'plane' ? snd.jet : o.k === 'gate' ? snd.magic : snd.fly)(); const q = V.tok[o.s]; q.from = { x: q.x, y: q.y }; q.moving = true; q.ride = kind; }, update: u => { const q = V.tok[o.s], b = M.nodes[o.to], e = u * u * (3 - 2 * u); q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 130; }, end: () => { const q = V.tok[o.s]; q.moving = false; q.lift = 0; q.ride = null; } }); }
@@ -273,15 +287,22 @@ function show() {
     else if (o.e === 'arrive') { const n = M.nodes[o.node]; step({ move: true, dur: calm ? 3000 : 6400, start: () => { nearby(o.s); cue('star', 9 * (quick() ? 0.5 : 1)); HANABI.start({ level: calm ? 1 : 2, fast: quick(), calm, col: c.col, cast: [], title: '', up: snd.up, bang: snd.bang }); AOARRIVE.start({ name: n.name, who, char: ch(o.s), col: c.col, deep: c.deep, others: s.seats.map(x => x.char).filter((_, i) => i !== o.s), fast: quick(), calm, sfx: { train: snd.train, win: snd.win, pop: snd.pop } }); }, update: () => {}, end: () => { HANABI.stop(); AOARRIVE.stop(); } }); banStep({ title: `${who}さん、${n.name}にとうちゃく！`, text: `${c.name}「${WORDS.arrive[ch(o.s)]}」\n賞金 ${fmt(o.v)}`, char: ch(o.s), mv: 'jump' }, 2800); }
     // 影の大王がついた：その旅ではじめての時だけ、画面いっぱいの登場と紹介を出す。2回目からは、だれについたかの札だけ（笠井さんの希望：毎回の画面いっぱいはなし）
     else if (o.e === 'tanuki' && o.g) banStep({ tag: `あと${o.g}回 あばれます`, title: `巨大な大王が\n${who}さんに うつった！`, text: (o.by === 'pass' ? `大王のいるマスを とおったので、ついてきた！\n` : '') + `大王「${WORDS.king.move}」\n${c.name}「${WORDS.giant[ch(o.s)]}」`, tanuki: 'big', char: ch(o.s), mv: 'cry', color: '#e0305e' }, 3000, () => { V.tanuki = o.s; V.giant = o.g; nearby(o.s); quakeUI(8); snd.roar(); });
+    else if (o.e === 'tanuki' && o.m) banStep({ tag: `ちび大王　あと${o.m}回`, title: `ちび大王が\n${who}さんに ついてきた！`, text: (o.by === 'pass' ? '大王のいるマスを とおったので、ついてきた！\n' : '') + `大王「${WORDS.mini.move}」\n${c.name}「${WORDS.chibi[ch(o.s)]}」`, tanuki: 'mini', mood: 'joy', char: ch(o.s), mv: 'idle', color: '#ff9fe0' }, 2600, () => { V.tanuki = o.s; V.mini = o.m; nearby(o.s); snd.toy(); });
     else if (o.e === 'tanuki') { const from = o.from;
       if (kingFresh(s)) step({ dur: 3400, tap: 1, start: () => { nearby(o.s); banner({ tag: 'いたずら者が あらわれた！', title: '影の大王', text: '夜の遊園地から来た、いたずら好きの王さま。\n目的地から いちばん遠い人に ついてきて、\n番のおわりに いたずらをします。', tanuki: true, color: '#a55cff' }); kingShow(false); snd.tanuki(); }, end: () => { banner(null); if (kingOff) kingOff(); } });
       step({ dur: 2600, tap: mine(o.s) ? 2 : 1, start: () => { V.tanuki = o.s; nearby(o.s); banner({ tag: 'いたずら者', title: `${who}さんに\n影の大王が ついた！`, text: (o.by === 'pass' ? `大王のいるマスを とおったので、\n${label(from)}さんから ついてきた！\n` : from >= 0 ? 'うつされちゃった！\n' : '目的地から いちばん遠かったので…\n') + `${c.name}「${WORDS.tanuki[ch(o.s)]}」`, tanuki: true, char: ch(o.s), mv: 'cry', color: '#a55cff' }); snd.tanuki(); }, end: () => banner(null) }); }
     else if (o.e === 'kingHome' && o.g) { giantStep('off', o.s); banStep({ title: '巨大な大王が にげていった！', text: `${who}さん、大ピンチから だっしゅつ！`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 2200, () => { V.tanuki = -1; V.giant = 0; snd.cheer(); }); }
+    else if (o.e === 'kingHome' && o.m) banStep({ title: 'ちび大王は おうちに帰った', text: `小さな手を ふりながら、帰っていきました。\n${who}さん「またね」`, tanuki: 'mini', mood: 'joy', char: ch(o.s), mv: 'wave', color: '#b8f27a' }, 2000, () => { V.tanuki = -1; V.mini = 0; snd.good(); });
     else if (o.e === 'kingHome') banStep({ title: '影の大王は 帰っていった', text: `${who}さん、ほっとひと安心。`, char: ch(o.s), mv: 'cheer', color: '#b8f27a' }, 1700, () => { V.tanuki = -1; snd.good(); });
     else if (o.e === 'block') banStep(o.k === 'lantern' ? { title: '影よけランタンが光った！', text: `大王は、${who}さんに近よれません。`, art: 'lantern', color: '#ffd45a' } : { title: '青りんごの精が守ってくれた！', text: `大王を追いはらって、精は帰っていきました。`, art: 'fairy', color: '#b8f27a' }, 2000, () => { nearby(o.s); if (o.k === 'fairy') V.fairy = -1; snd.fairy(); });
     // 巨大化（giant.js の画面いっぱいの場面 → くわしい札）
+    else if (o.e === 'omen' && E.minis(s)) banStep({ tag: 'いやな けはい…', title: '大王の ようすが\nへんだぞ！', text: `体が、ふくらんだり ちぢんだり……\n次の${who}さんの番のおわりに、\nなにかが起きるかもしれません。`, tanuki: true, char: ch(o.s), mv: 'cry', color: '#c0407a' }, 2400, () => { nearby(o.s); snd.beat(); });
     else if (o.e === 'omen') banStep({ tag: 'いやな けはい…', title: '大王の体が\nふくらみはじめた！', text: `このままだと、次の${who}さんの番のおわりに\n「巨大化」するかもしれません。`, tanuki: true, char: ch(o.s), mv: 'cry', color: '#c0407a' }, 2400, () => { nearby(o.s); snd.beat(); });
     else if (o.e === 'giantOn') { giantStep('on', o.s); banStep({ tag: `これから ${o.n}回 大あばれ！`, title: '影の大王が 巨大化！', text: `大王「${WORDS.king.on}」\n${c.name}「${WORDS.giant[ch(o.s)]}」\n\n次の番から、番のおわりに 大あばれします。\n人のいるマスを通れば、うつせます。`, tanuki: 'big', char: ch(o.s), mv: 'cry', color: '#e0305e' }, 4200, () => { V.tanuki = o.s; V.giant = o.n; V.big = true; key = ''; }); }
+    // ちび大王（変身の場面は、とちゅうまで巨大化と同じ）
+    else if (o.e === 'miniOn') { giantStep('mini', o.s); banStep({ tag: `これから ${o.n}回 ちょっかい`, title: '大王が\nちび大王に なった！', text: `大王「${WORDS.mini.on}」\n${c.name}「${WORDS.chibi[ch(o.s)]}」\n\n番のおわりに、小さなちょっかいを 出します。\nいいことが あるかも？`, tanuki: 'mini', mood: 'n', char: ch(o.s), mv: 'cheer', color: '#ff9fe0' }, 4000, () => { V.tanuki = o.s; V.mini = o.n; V.big = false; key = ''; }); }
+    else if (o.e === 'mini') { const [title, text, mood, mv, se] = miniText(o, who); if (o.k === 'walk') walkTo = o.to; banStep({ tag: o.left ? `ちび大王　あと${o.left}回` : 'ちび大王　これで さいご', title, text: `大王「${WORDS.mini[o.k]}」\n${text}`, tanuki: 'mini', mood, char: ch(o.s), mv, color: '#ff9fe0' }, 2800, () => { nearby(o.s); V.mini = o.left; se(); key = ''; }); }
+    else if (o.e === 'miniOff') banStep({ title: '大王が\nもとの大きさに もどった', text: o.k === 'none' ? 'だれにも つけずに、帰っていきました。' : `大王「${WORDS.mini.off}」\nまだ ${who}さんに ついています。`, tanuki: true, char: ch(o.s), mv: 'idle', color: '#a55cff' }, 2400, () => { V.mini = 0; if (o.k === 'none') V.tanuki = -1; snd.tanuki(); key = ''; });
     else if (o.e === 'giant') { const g = giantText(o, who, pn, sn); if (o.k === 'leap') leapTo = o.to; giantStep(o.k, o.s, { title: g.title, hits: o.hits, n: (o.ids || o.cards || []).length });
       if (o.k === 'wheel') step({ move: true, dur: 1500, start: () => { camMode = 'all'; snd.magic(); V.tok.forEach(q => { q.from = { x: q.x, y: q.y }; q.moving = true; q.ride = null; }); }, update: u => { const e = u * u * (3 - 2 * u); V.tok.forEach((q, i) => { const b = M.nodes[o.to[i]]; q.x = mix(q.from.x, b.x, e); q.y = mix(q.from.y, b.y, e); q.lift = Math.sin(u * Math.PI) * 90; }); }, end: () => { V.tok.forEach(q => { q.moving = false; q.lift = 0; }); camMode = 'follow'; } });
       tapWait = Math.max(tapWait, o.k === 'wheel' || (o.k === 'parade' && me >= 0) ? 1 : 0);
@@ -437,7 +458,7 @@ let banArt = null;
 function banner(o) {
   const B = $('banner'); banArt = null; if (!o) { B.classList.remove('on'); return; }
   B.replaceChildren(); B.classList.remove('on'); B.style.setProperty('--c', o.color || (o.char != null ? CAST[o.char].col : '#ffe27a'));
-  const duo = !!o.tanuki && o.char != null; if (o.tanuki || o.char != null || o.card || o.art || o.chest) { const c = el('canvas'), huge = o.tanuki === 'big' && !!window.AOGIANT, w = duo ? (huge ? 220 : 176) : huge ? 180 : 130, h = huge ? 122 : 104, d = 2; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; B.append(c); const q = c.getContext('2d'), t0 = now(); banArt = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); const u = (now() - t0) / 1000; if (huge) AOGIANT.king(q, duo ? w * 0.36 : w / 2, h - 2, 0.94, t); if (huge && !duo) return; if (duo) { if (!huge) DR.tanuki(q, w * 0.3, h - 5, 0.9, t, false); HAI.who(q, o.char, w * (huge ? 0.84 : 0.74), h - 5, huge ? 0.56 : 0.68, o.mv || 'idle', u, t, o.mv === 'cheer' ? 'joy' : o.mv === 'cry' ? 'cry' : 'worry'); } else if (o.tanuki) DR.tanuki(q, w / 2, h - 5, o.tanuki === 'big' ? 0.92 : 0.98, t, o.tanuki === 'big'); else if (o.chest) DR.chest(q, w / 2, h - 34, 1.35, clamp(u * 1.6 - 0.3, 0, 1), o.chest, t); else if (o.card) cardArt(q, w / 2, h / 2, t); else if (o.art && (o.char == null)) DR.art(q, o.art, w / 2, h / 2, 1, t); else HAI.who(q, o.char, w / 2, h - 5, 0.8, o.mv || 'idle', u, t, o.mv === 'cry' ? 'cry' : 'joy'); }; banArt(t0 / 1000); }
+  const duo = !!o.tanuki && o.char != null; if (o.tanuki || o.char != null || o.card || o.art || o.chest) { const c = el('canvas'), huge = o.tanuki === 'big' && !!window.AOGIANT, w = duo ? (huge ? 220 : 176) : huge ? 180 : 130, h = huge ? 122 : 104, d = 2; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; B.append(c); const q = c.getContext('2d'), t0 = now(); banArt = t => { q.setTransform(d, 0, 0, d, 0, 0); q.clearRect(0, 0, w, h); const u = (now() - t0) / 1000; if (huge) AOGIANT.king(q, duo ? w * 0.36 : w / 2, h - 2, 0.94, t); if (huge && !duo) return; if (o.tanuki === 'mini') { AOGIANT.chibi(q, duo ? w * 0.29 : w / 2, h - 7, 1.12, t, o.mood); if (duo) HAI.who(q, o.char, w * 0.74, h - 5, 0.68, o.mv || 'idle', u, t, o.mv === 'cheer' || o.mv === 'wave' ? 'joy' : o.mv === 'cry' ? 'cry' : 'worry'); return; } if (duo) { if (!huge) DR.tanuki(q, w * 0.3, h - 5, 0.9, t, false); HAI.who(q, o.char, w * (huge ? 0.84 : 0.74), h - 5, huge ? 0.56 : 0.68, o.mv || 'idle', u, t, o.mv === 'cheer' ? 'joy' : o.mv === 'cry' ? 'cry' : 'worry'); } else if (o.tanuki) DR.tanuki(q, w / 2, h - 5, o.tanuki === 'big' ? 0.92 : 0.98, t, o.tanuki === 'big'); else if (o.chest) DR.chest(q, w / 2, h - 34, 1.35, clamp(u * 1.6 - 0.3, 0, 1), o.chest, t); else if (o.card) cardArt(q, w / 2, h / 2, t); else if (o.art && (o.char == null)) DR.art(q, o.art, w / 2, h / 2, 1, t); else HAI.who(q, o.char, w / 2, h - 5, 0.8, o.mv || 'idle', u, t, o.mv === 'cry' ? 'cry' : 'joy'); }; banArt(t0 / 1000); }
   if (o.tag) B.append(el('em', 'tag', o.tag)); B.append(el('h2', '', o.title)); if (o.text) B.append(el('p', '', o.text)); if (cur && cur.wait) B.append(el('small', 'tap', 'タップで次へ ▼')); void B.offsetWidth; B.classList.add('on');
 }
 // 大王が出る時：画面が暗くなって揺れ、下から大きくせり上がる
@@ -485,13 +506,13 @@ const chips = [];
 const NAMECOL = ['#b4f25e', '#ffa57c', '#ff9fd2', '#6fead2', '#ff5a70', '#ffe45e', '#ffffff'];
 function playersUI() {
   const s = S(), B = $('players'), k = s.seats.map(x => x.char + label(s.seats.indexOf(x))).join(); if (B.dataset.k !== k) { B.dataset.k = k; B.replaceChildren(); chips.length = 0; s.seats.forEach((p, i) => { const d = el('button', 'pl'); d.type = 'button'; d.style.setProperty('--c', DR.COL[i]); d.style.setProperty('--n', NAMECOL[p.char] || '#dfe1ff'); const em = el('em'), n = el('div', 'n'), m = el('div', 'm'), a = el('div', 'a'); const kg = el('i', 'king', '大王'); d.append(kg, em, avatar(p.char, 30, 32, 0.27, 'idle', 'n'), n, m, a); d.addEventListener('click', () => { snd.tap(); owned(i); }); B.append(d); chips.push({ d, em, n, m, a, kg }); }); }
-  s.seats.forEach((p, i) => { const c = chips[i]; c.d.classList.toggle('turn', V.actor === i); c.d.classList.toggle('king', V.tanuki === i); c.d.classList.toggle('giant', V.tanuki === i && V.giant > 0); c.kg.textContent = V.giant ? '巨大' : '大王'; c.n.textContent = label(i) + (i === me ? '★' : ''); c.m.textContent = money(V.money[i]); c.a.textContent = '物件' + E.count(s, i) + 'こ'; c.em.textContent = p.away ? '任' : p.cpu ? 'CP' : ''; });
+  s.seats.forEach((p, i) => { const c = chips[i]; c.d.classList.toggle('turn', V.actor === i); c.d.classList.toggle('king', V.tanuki === i); c.d.classList.toggle('giant', V.tanuki === i && V.giant > 0); c.d.classList.toggle('mini', V.tanuki === i && V.mini > 0); c.kg.textContent = V.giant ? '巨大' : V.mini ? 'ちび' : '大王'; c.n.textContent = label(i) + (i === me ? '★' : ''); c.m.textContent = money(V.money[i]); c.a.textContent = '物件' + E.count(s, i) + 'こ'; c.em.textContent = p.away ? '任' : p.cpu ? 'CP' : ''; });
 }
 // 巨大化の間：画面のふちが赤黒くゆれて、上の札のすぐ下に「あと何回あばれるか」を出したままにする
 function gloomUI() {
-  const on = screen === 'game' && V.giant > 0 && V.tanuki >= 0 && !!S() && S().phase !== 'settle' && S().phase !== 'over', b = $('giantbar'); $('gloom').classList.toggle('on', on); b.classList.toggle('on', on); if (!on) return;
+  const on = screen === 'game' && (V.giant > 0 || V.mini > 0) && V.tanuki >= 0 && !!S() && S().phase !== 'settle' && S().phase !== 'over', b = $('giantbar'); $('gloom').classList.toggle('on', on && V.giant > 0); b.classList.toggle('mini', V.mini > 0); b.classList.toggle('on', on); if (!on) return;
   const r = $('players').getBoundingClientRect(), land = W > H && H <= 520; b.style.top = Math.round(land ? H - b.offsetHeight - 8 : r.bottom + 5) + 'px';
-  const k = V.tanuki + '/' + V.giant + '/' + me + '/' + label(V.tanuki); if (b.dataset.k !== k) { b.dataset.k = k; b.replaceChildren(el('b', '', '大王 巨大化中'), el('span', '', V.tanuki === me ? 'あなたに ついている' : label(V.tanuki) + 'さん'), el('em', '', `あと${V.giant}回`)); }
+  const k = V.tanuki + '/' + V.giant + '/' + V.mini + '/' + me + '/' + label(V.tanuki); if (b.dataset.k !== k) { b.dataset.k = k; b.replaceChildren(el('b', '', V.giant ? '大王 巨大化中' : 'ちび大王'), el('span', '', V.tanuki === me ? 'あなたに ついている' : label(V.tanuki) + 'さん'), el('em', '', `あと${V.giant || V.mini}回`)); }
 }
 const FLY = { air: '飛行機', sky: '空の旅パス', gate: 'どこでも改札' };
 function sync() {
@@ -693,7 +714,7 @@ function handView() {
 function owned(i) {
   const s = S(), B = $('menuBox'), p = s.seats[i], mine = M.props.filter(q => s.owner[q.id] === i), sk = E.SKILL[p.char], close = () => $('menu').classList.remove('on'); head(B, `${label(i)}さんの持ち物`, i === me ? `お金 ${fmt(p.money)}　物件 ${fmt(E.worth(s, i))}\n年の収益 ${fmt(E.income(s, i))}　駅スタンプ ${p.nst}こ` : `お金 ${fmt(p.money)}　物件 ${E.count(s, i)}こ　駅スタンプ ${p.nst}こ\n総資産は、3月の決算で発表されます`);
   const skill = el('p', 'c skill'); skill.append(el('em', '', `特技「${sk[0]}」`), sk[1]); B.append(skill);
-  const st = [s.tanuki === i ? (s.giant ? `巨大な大王がついている（あと${s.giant}回）` : '影の大王がついている') : '', s.fairy === i ? `青りんごの精（あと${s.fairyLeft}回）` : '', p.shield > 0 ? `影よけランタン（あと${p.shield}回）` : '', p.half ? '半額はんこ' : '', p.free ? 'ただ券' : '', p.reform ? 'リフォーム券' : '', p.boost ? '満員御礼の札' : '', p.rest ? '1回休み' : '', p.slow ? 'のろのろ亀' : ''].filter(Boolean); if (st.length) { const t = el('p', 'c tags'); st.forEach(x => t.append(el('em', '', x))); B.append(t); }
+  const st = [s.tanuki === i ? (s.giant ? `巨大な大王がついている（あと${s.giant}回）` : s.mini ? `ちび大王がついている（あと${s.mini}回）` : '影の大王がついている') : '', s.fairy === i ? `青りんごの精（あと${s.fairyLeft}回）` : '', p.shield > 0 ? `影よけランタン（あと${p.shield}回）` : '', p.half ? '半額はんこ' : '', p.free ? 'ただ券' : '', p.reform ? 'リフォーム券' : '', p.boost ? '満員御礼の札' : '', p.rest ? '1回休み' : '', p.slow ? 'のろのろ亀' : ''].filter(Boolean); if (st.length) { const t = el('p', 'c tags'); st.forEach(x => t.append(el('em', '', x))); B.append(t); }
   const list = el('div', 'two'); mine.forEach(q => { const d = el('div', 'item'); d.style.setProperty('--c', DR.COL[i]); const sp = el('span', '', q.name + stars(s.lv[q.id])); sp.append(el('i', '', M.nodes[q.st].name + (E.mono(s, q.st) === i ? '（独占）' : '') + `・年 ${money(E.yieldOf(s, i, q))}`)); d.append(sp, el('b', '', money(E.value(s, q.id)))); list.append(d); }); B.append(list);
   if (!mine.length) B.append(el('p', 'c', 'まだ物件はありません'));
   B.append(el('p', 'c', i === me ? `カード：${p.cards.map(c => E.CARDS[c].name).join('、') || 'なし'}` : `カード ${p.cards.length}まい`));
@@ -811,7 +832,7 @@ function news(done) {
       li('首位との差', rows.slice(1).map(r => `${label(r.s)}さん ${money(top.total - r.total)}`).join('／'));
       if (mmax > 0) li('独占した駅', [0, 1, 2, 3].filter(i => monos[i] === mmax).map(label).join('・') + `さんが ${mmax}駅`);
       li('駅スタンプ', s.seats.map((p, i) => [p, i]).filter(([p]) => p.nst === smax).map(([, i]) => label(i)).join('・') + `さんが ${smax}こ`);
-      if (s.tanuki >= 0) li('影の大王', `いまは ${label(s.tanuki)}さんの ところに います` + (s.giant ? `。巨大化中（あと${s.giant}回あばれます）` : '')); b.append(ul); } });
+      if (s.tanuki >= 0) li('影の大王', `いまは ${label(s.tanuki)}さんの ところに います` + (s.giant ? `。巨大化中（あと${s.giant}回あばれます）` : s.mini ? `。いまは ちび大王（あと${s.mini}回）` : '')); b.append(ul); } });
   tv(`${y}年目 決算特集`, pages, '決算を見る', `あおりんごニュース　${y}年目の決算　首位は ${boss(top.s)}（${fmt(top.total)}）　いちばん伸びたのは ${boss(grow[0].i)}　旅は のこり ${left}年　`, done);
 }
 // 表彰式：旅の終わりに、業界ごとのナンバーワン（年の収益がいちばん多い社長）を1つずつ発表する

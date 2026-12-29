@@ -4,7 +4,7 @@
 window.AOGIANT = (() => {
 'use strict';
 const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, u) => a + (b - a) * u, rnd = (a, b) => a + Math.random() * (b - a), ease = u => 1 - Math.pow(1 - clamp(u, 0, 1), 3), ss = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
-const LENS = { on: 6.2, drum: 3.8, parade: 4, swallow: 3.8, cards: 3.4, wheel: 4, steps: 3.6, leap: 3.4, quake: 3.4, magic: 3, stop: 2.8, off: 3.6 };
+const LENS = { on: 6.2, mini: 6.2, drum: 3.8, parade: 4, swallow: 3.8, cards: 3.4, wheel: 4, steps: 3.6, leap: 3.4, quake: 3.4, magic: 3, stop: 2.8, off: 3.6 };
 let o = null, T = 0, LEN = 3, did = {}, bits = [], shake = 0, flash = 0;
 const once = k => did[k] ? false : (did[k] = true), DR = () => window.TDRAW;
 function start(q) { stop(); o = q; T = 0; LEN = q.calm ? Math.min(2.2, LENS[q.kind] || 3) : LENS[q.kind] || 3; if (q.calm) T = 0; }
@@ -31,6 +31,27 @@ function king(g, x, y, z, t, h, al = 1) {
 function onMap(g, x, y, z, t, al = 0.94) {            // 地図の上：コマの後ろにそびえる（行き先を選ぶ時は、丸が見えるように すける）
   g.save(); g.fillStyle = 'rgba(30,4,40,.5)'; oval(g, x, y + 3, 46 * z * (1 + Math.sin(t * 2.6) * 0.05), 12 * z); g.restore();
   king(g, x, y, z, t, null, al);
+}
+
+// ---------- ちび大王 ----------  足もとが (x, y)、背の高さ約 74*z。mood＝n / joy / cry / sleep。頭が大きくて、王冠がぶかぶか
+function chibi(g, x, y, z, t, mood = 'n', al = 1) {
+  const D = DR(), hop = mood === 'joy' ? Math.abs(Math.sin(t * 7)) * 9 : mood === 'sleep' ? 0 : Math.abs(Math.sin(t * 4)) * 3, sq = mood === 'sleep' ? 1 + Math.sin(t * 2) * 0.03 : 1 - (hop < 1.2 ? 0.05 : 0);
+  g.save(); g.globalAlpha *= al; g.translate(x, y - hop * z); g.scale(z / sq, z * sq); g.lineCap = 'round'; g.lineJoin = 'round';
+  D.glow(g, '#ffb0ec', 0, -28, 48, 0.5);
+  g.fillStyle = '#7a4ac4'; for (const s of [-1, 1]) oval(g, s * 11, 0, 8, 4.5);                                   // 足
+  g.strokeStyle = '#7a4ac4'; g.lineWidth = 7; const wave = mood === 'cry' ? -20 : -14 + Math.sin(t * 6) * 5; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 19, -18); g.quadraticCurveTo(s * 33, -16, mood === 'cry' ? s * 17 : s * 38, wave - (mood === 'joy' ? 22 : 6)); g.stroke(); }   // 手
+  const q = g.createLinearGradient(0, -58, 0, 0); q.addColorStop(0, '#9a6ae0'); q.addColorStop(0.6, '#6a3fb4'); q.addColorStop(1, '#44248a'); g.fillStyle = q;
+  g.beginPath(); g.moveTo(-22, -4); g.bezierCurveTo(-36, -22, -32, -57, 0, -57); g.bezierCurveTo(32, -57, 36, -22, 22, -4); g.quadraticCurveTo(14, 2, 7, -3); g.quadraticCurveTo(0, 3, -7, -3); g.quadraticCurveTo(-14, 2, -22, -4); g.fill(); g.strokeStyle = '#f0d0ff'; g.lineWidth = 2.2; g.stroke();
+  g.save(); g.translate(5, -53); g.rotate(0.2 + Math.sin(t * 3) * 0.05); g.fillStyle = '#ffd45a'; g.beginPath(); g.moveTo(-17, 3); g.lineTo(-20, -17); g.lineTo(-9, -8); g.lineTo(0, -22); g.lineTo(9, -8); g.lineTo(20, -17); g.lineTo(17, 3); g.closePath(); g.fill(); g.strokeStyle = '#9a6a1c'; g.lineWidth = 1.6; g.stroke(); g.fillStyle = '#ff5f8d'; circ(g, 0, -5, 3.4); g.restore();   // ぶかぶかの王冠
+  for (const s of [-1, 1]) {
+    if (mood === 'sleep' || mood === 'joy') { g.strokeStyle = '#1c0e3c'; g.lineWidth = 2.6; g.beginPath(); if (mood === 'joy') g.arc(s * 11, -28, 5, Math.PI * 1.1, Math.PI * 1.9); else g.arc(s * 11, -32, 5, Math.PI * 0.1, Math.PI * 0.9); g.stroke(); }
+    else { g.fillStyle = '#fff6d8'; oval(g, s * 11, -30, 7.6, 9); g.fillStyle = '#2a0f3f'; oval(g, s * 10.4, -29, 5.2, 6.8); g.fillStyle = '#fff'; circ(g, s * 10.4 - 1.8, -32, 2.3); circ(g, s * 10.4 + 1.8, -26.6, 1.2); }
+    g.fillStyle = 'rgba(255,140,190,.75)'; oval(g, s * 20, -20, 4.6, 2.9);
+    if (mood === 'cry') { g.fillStyle = '#8fdcff'; for (let i = 0; i < 2; i++) { const u = (t * 1.6 + i / 2) % 1; g.save(); g.globalAlpha *= 1 - u; oval(g, s * (15 + u * 17), -26 - Math.sin(u * Math.PI) * 10 + u * 22, 2.6, 3.8); g.restore(); } }
+  }
+  g.fillStyle = '#ff9ab8'; g.strokeStyle = '#2a0f3f'; g.lineWidth = 1.6; g.beginPath(); if (mood === 'cry') { g.ellipse(0, -15, 7, 5 + Math.sin(t * 16), 0, 0, TAU); g.fill(); g.stroke(); } else if (mood === 'sleep') { g.ellipse(0, -18, 2.6, 2.2, 0, 0, TAU); g.fill(); g.stroke(); } else { g.arc(0, -20, 5, 0, Math.PI); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(1, -20); g.lineTo(4.4, -20); g.lineTo(2.7, -16.6); g.fill(); }
+  g.restore();
+  if (mood === 'sleep') D.outlined(g, 'Zzz', x + 38 * z, y - 68 * z - Math.sin(t * 2) * 4 * z, 13 * z, '#e8d8ff');
 }
 
 // ---------- 部品 ----------
@@ -62,8 +83,24 @@ const SCENE = {
     if (T > 3.75) { if (once('roar')) { sfx('roar'); boom(24, 0.28); } g.save(); g.translate(cx, gy - 90 * kz); g.globalAlpha *= 0.16; g.fillStyle = '#ffd0a0'; for (let i = 0; i < 16; i++) { const a = i / 16 * TAU + t * 0.25; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a - 0.07) * W * 2, Math.sin(a - 0.07) * W * 2); g.lineTo(Math.cos(a + 0.07) * W * 2, Math.sin(a + 0.07) * W * 2); g.fill(); } g.restore(); }
     const up = ease((T - 3.6) / 0.4); king(g, cx, gy + 4, kz * z, t, T > 3.6 ? [[mix(-52, -74, up), mix(-66, -118, up) + Math.sin(t * 9) * 2], [mix(52, 74, up), mix(-66, -118, up) + Math.sin(t * 8) * 2]] : null);
     who(g, o.char, W * 0.5, gy + 74 * k, 0.62 * k, 'cry', t, 'cry');
-    if (T < 1.4) big(g, 'ようすが おかしい…', cx, H * 0.13, 25 * k, '#ffd0e0', W * 0.86, ease(T / 0.4));
+    if (T < 1.4) big(g, 'ようすが へんだぞ…', cx, H * 0.13, 25 * k, '#ffd0e0', W * 0.86, ease(T / 0.4));
     if (T > 3.75) { const u = clamp((T - 3.75) / 0.22, 0, 1), land = W > H, x = land ? W * 0.19 : cx, y = land ? H * 0.3 : H * 0.09, m = land ? W * 0.33 : W * 0.92; big(g, '影の大王', x, y, 32 * k, '#ffe27a', m, mix(2.2, 1, ease(u))); big(g, '巨大化！', x, y + 52 * k, 62 * k, '#ff5a7a', m, mix(3, 1, ease(u)) * (1 + Math.sin(t * 7) * 0.02), '#fff3d0'); }
+  },
+  mini(c) {                                            // はじめは巨大化とまったく同じ。ふくらみすぎて……ぽんっ！と、ちいさくなる
+    const { g, W, H, gy, kz, k, t, cx } = c, at = [1.5, 2.35, 3.2], size = [0.2, 0.42, 0.72, 0.98], POP = 3.85; if (once('beat')) sfx('beat');
+    if (T < POP) {
+      let z = size[0]; at.forEach((a, i) => { if (T >= a) { z = mix(size[i], size[i + 1], ease((T - a) / 0.38)); if (once('g' + i)) { boom(9 + i * 7, 0.16 + i * 0.05); sfx('stomp', i); puff(cx, gy, 16 + i * 8, i % 2 ? '#a55cff' : '#ff5f8d', 260 + i * 120, 90); } } });
+      const pre = at.find(a => T < a); if (pre) z *= 1 + 0.07 * Math.max(0, Math.sin((T - pre) * 13)) * clamp(1 - (pre - T) * 1.6, 0, 1);
+      const w = clamp((T - 3.4) / 0.45, 0, 1); g.save(); g.translate(cx, gy + 4); g.scale(1 + Math.sin(T * 46) * 0.07 * w, 1 - Math.sin(T * 46) * 0.05 * w); king(g, 0, 0, kz * z, t); g.restore();
+      who(g, o.char, W * 0.5, gy + 74 * k, 0.62 * k, 'cry', t, 'cry'); if (T < 1.4) big(g, 'ようすが へんだぞ…', cx, H * 0.13, 25 * k, '#ffd0e0', W * 0.86, ease(T / 0.4)); return;
+    }
+    const u = T - POP; if (once('pop')) { sfx('pop'); flash = o.calm ? 0 : 0.6; for (const [col, v] of [['#ffffff', 420], ['#ffb0ec', 340], ['#ffe27a', 300], ['#b8a0ff', 260]]) puff(cx, gy - 60 * kz, 14, col, v, 60); }
+    for (let i = 0; i < 9; i++) { const e = ease(u / 0.9), a = i / 9 * TAU; g.save(); g.globalAlpha *= clamp(1 - u / 1.1, 0, 1) * 0.9; g.fillStyle = '#fff'; circ(g, cx + Math.cos(a) * 90 * k * e, gy - 40 * k + Math.sin(a) * 60 * k * e, (30 - e * 16) * k); g.restore(); }   // 白いけむり
+    if (u > 0.5) { g.save(); g.globalAlpha *= 0.5 * clamp((u - 0.5) * 3, 0, 1); for (let i = 0; i < 18; i++) { const a = i * 2.4 + t * 0.4, r = ((i * 0.618 + T * 0.12) % 1) * W * 0.6; g.fillStyle = DR().RAINBOW[i % DR().RAINBOW.length]; DR().star(g, cx + Math.cos(a) * r, gy * 0.62 + Math.sin(a) * r * 0.8, (4 + i % 4) * k, t + i); } g.restore(); }
+    const fall = clamp(u / 0.55, 0, 1), dy = fall < 1 ? -(1 - fall * fall) * 90 * k : -Math.abs(Math.sin(clamp((u - 0.55) / 0.35, 0, 1) * Math.PI)) * 16 * k; g.fillStyle = 'rgba(20,4,40,.4)'; oval(g, cx, gy + 6 * k, 30 * k, 7 * k); chibi(g, cx, gy + 4 + dy, 1.35 * k, t, u > 1.5 ? 'joy' : 'n'); if (fall >= 1 && once('land')) sfx('boing');
+    who(g, o.char, W * 0.5, gy + 92 * k, 0.62 * k, u > 1.3 ? 'cheer' : 'idle', t, u > 1.3 ? 'joy' : 'worry');
+    const land = W > H; if (u > 0.55 && u < 1.15) big(g, 'あれれ？', cx, H * 0.2, 34 * k, '#fff0c8', W * 0.7, ease((u - 0.55) / 0.2));
+    if (u >= 1.15) { const e = ease((u - 1.15) / 0.22), x = land ? W * 0.2 : cx, y = land ? H * 0.28 : H * 0.1, m = land ? W * 0.34 : W * 0.92; if (once('t')) sfx('relief'); big(g, 'ちっちゃくなった！', x, y, 27 * k, '#fff', m, mix(1.6, 1, e)); big(g, 'ちび大王', x, y + 50 * k, 56 * k, '#ff9fe0', m, mix(2.2, 1, e) * (1 + Math.sin(t * 6) * 0.02), '#4a1f7a'); }
   },
   drum(c) {                                            // 町を太鼓がわりに：たたくたびに、お金がとんでいく
     const { g, W, H, gy, kz, k, t, cx } = c, n = o.hits.length, gap = 2.2 / n, i = Math.floor((T - 0.7) / gap), u = ((T - 0.7) / gap) % 1, live = T >= 0.7 && i < n, L = live && i % 2 === 0 ? Math.sin(Math.PI * clamp(u + 0.5, 0, 1)) : 0.9, R = live && i % 2 ? Math.sin(Math.PI * clamp(u + 0.5, 0, 1)) : 0.9;
@@ -141,10 +178,10 @@ function step(dt, g, W, H, t) {
   const land = W > H, gy = H * (land ? 0.7 : 0.72), kz = Math.min(W / 142, gy / 142), k = clamp(Math.min(W / 390, H / 560), 0.55, 2.2), al = clamp(T * 5, 0, 1) * clamp((LEN - T) * 4, 0, 1), c = { g, W, H, gy, kz, k, t, cx: W / 2, dt };
   shake *= Math.pow(0.012, dt); flash *= Math.pow(0.004, dt);
   g.save(); g.setTransform(g.getTransform()); g.globalAlpha = al; g.translate(Math.sin(t * 71) * shake, Math.cos(t * 83) * shake * 0.7);
-  back(g, W, H, gy, t, al, o.kind === 'off' && T > 1.2); ground(g, W, H, gy); SCENE[o.kind](c); drawBits(g, dt, al);
+  back(g, W, H, gy, t, al, (o.kind === 'off' && T > 1.2) || (o.kind === 'mini' && T > 3.85)); ground(g, W, H, gy); SCENE[o.kind](c); drawBits(g, dt, al);
   if (flash > 0.01) { g.globalAlpha = al * flash; g.fillStyle = '#ffe0f0'; g.fillRect(-40, -40, W + 80, H + 80); }
-  if (o.title && o.kind !== 'on') { g.globalAlpha = al; big(g, o.title, land ? W * 0.18 : W / 2, land ? H * 0.16 : H * 0.09, 33 * k, '#ffe27a', land ? W * 0.32 : W * 0.92, mix(1.7, 1, ease(T / 0.25))); }
+  if (o.title && o.kind !== 'on' && o.kind !== 'mini') { g.globalAlpha = al; big(g, o.title, land ? W * 0.18 : W / 2, land ? H * 0.16 : H * 0.09, 33 * k, '#ffe27a', land ? W * 0.32 : W * 0.92, mix(1.7, 1, ease(T / 0.25))); }
   g.restore(); g.globalAlpha = 1;
 }
-return { LENS, start, step, stop, king, onMap, SCENE, get on() { return !!o; }, get T() { return T; }, set T(v) { T = v; }, get LEN() { return LEN; } };
+return { LENS, start, step, stop, king, onMap, chibi, SCENE, get on() { return !!o; }, get T() { return T; }, set T(v) { T = v; }, get LEN() { return LEN; } };
 })();

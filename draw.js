@@ -552,7 +552,7 @@ function map(g, cam, W, H, S, v, t) {
     if (v.shield && v.shield[i]) glow(g, '#ffd45a', x, y - 16 * s, 34 * s, 0.5 + 0.2 * Math.sin(t * 5));
     window.HAI.who(g, p.char, x, y, 0.36 * s, i === v.actor ? (p.moving ? 'jump' : 'idle') : 'idle', (t * 1.4) % 1.3, t + i, v.tanuki === i ? 'worry' : i === v.actor ? 'joy' : 'n');
     if (p.ride) { g.fillStyle = COL[i]; circ(g, x, y - 47 * s, 3.4 * s); }
-    if (v.tanuki === i && !v.giant) tanuki(g, x + 34 * s, y + 4, 0.52 * s, t, v.big);
+    if (v.tanuki === i && v.mini) window.AOGIANT.chibi(g, x + 32 * s, y + 6, 0.62 * s, t, p.moving ? 'joy' : 'n'); else if (v.tanuki === i && !v.giant) tanuki(g, x + 34 * s, y + 4, 0.52 * s, t, v.big);
     if (v.fairy === i) fairy(g, x - 27 * s, y - 34 * s, 0.34 * s, t + i);
     if (v.rest && v.rest[i]) outlined(g, 'Zzz', x + 14 * s, y - 46 * s - Math.sin(t * 2) * 3, 12 * s, '#cfe6ff');
     if (i === v.actor && !p.moving) { const ay = y - 50 * s - Math.abs(Math.sin(t * 5)) * 5; g.fillStyle = COL[i]; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 9 * s, ay - 10 * s); g.lineTo(x + 9 * s, ay - 10 * s); g.lineTo(x, ay); g.closePath(); g.fill(); g.stroke(); }
