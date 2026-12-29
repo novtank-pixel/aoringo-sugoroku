@@ -76,7 +76,7 @@ const sprint = S => S.year === S.cfg.years && S.mi >= 9;   // 最後の年の1�
 
 // ---------- 旅の始まり ----------  people = [{id, name, char}]（1〜4人）。足りない席は、だれも選んでいないキャラのコンピューター
 function start(seed, people, cfg) {
-  const S = { seed: String(seed), rc: 0, cfg: { years: cfg.years, level: cfg.level, v: cfg.v | 0, back: cfg.back === 0 ? 0 : 1 }, year: 1, mi: 0, turn: 0, q: 1, phase: 'turn', out: [], log: [], dest: -1, bonus: 0, tanuki: -1, tanAge: 0, giant: 0, mini: 0, back: null, asked: [], gdone: [], fairy: -1, fairyLeft: 0, owner: new Array(props.length).fill(-1), lv: new Array(props.length).fill(0), opts: null, dice: null, fly: null, ask: null, eco: 0, ecoLeft: 0, fest: null, traps: {}, hist: [], arrivals: new Array(stations.length).fill(0) };
+  const S = { seed: String(seed), rc: 0, cfg: { years: cfg.years, level: cfg.level, v: cfg.v | 0, back: cfg.back === 0 ? 0 : 1, sea: cfg.sea === 0 ? 0 : 1 }, year: 1, mi: 0, turn: 0, q: 1, phase: 'turn', out: [], log: [], dest: -1, bonus: 0, tanuki: -1, tanAge: 0, giant: 0, mini: 0, back: null, asked: [], gdone: [], fairy: -1, fairyLeft: 0, owner: new Array(props.length).fill(-1), lv: new Array(props.length).fill(0), opts: null, dice: null, fly: null, ask: null, eco: 0, ecoLeft: 0, fest: null, traps: {}, hist: [], arrivals: new Array(stations.length).fill(0) };
   const used = new Set(people.map(p => p.char)), free = [0, 1, 2, 3, 4, 5, 6].filter(c => !used.has(c));
   for (let i = free.length - 1; i > 0; i--) { const j = ri(S, 0, i); [free[i], free[j]] = [free[j], free[i]]; }
   S.seats = people.slice(0, 4).map(p => ({ id: p.id, name: p.name, char: p.char, cpu: false, away: false }));
@@ -94,14 +94,16 @@ const bonusOf = (S, d) => round((2000 + 250 * Math.min(d, 30)) * yf(S) * (sprint
 const DESTX = 25, AREA_N = {}, AREA_W = [3, 5, 9, 16, 27, 47, 81, 140, 243, 421, 729, 1263, 2187]; for (const s of stations) AREA_N[s.area] = (AREA_N[s.area] || 0) + 1;
 // 夢の国シーズン（決まり35から）：目的地が2〜3か所つづけて夢の国になる。目的地を決めるたびにくじを引き、始まるのは1年に1回まで（来ない年もある）。目的地の3割ほどが夢の国になる出やすさ
 //   シーズンのあいだは夢の国の駅から、それ以外の時は夢の国を外した全国から、まんべんなく選ぶ。S.dreamy＝{ y: さいごに始まった年, left: このあと夢の国がつづく回数 }
+// 部屋を作った人が、出発の前に「多め・ふつう」をえらべる（cfg.sea。決まり36から）。ふつうなら、シーズンはなく、夢の国もふくめた全国の駅からまんべんなく選ぶ（直行便は、どちらでも出る）
+const seasonal = S => ownly(S) && S.cfg.sea !== 0;
 const DREAMY = 0.24, dreamy = S => S.dreamy || (S.dreamy = { y: 0, left: 0 });
 function season(S) { const q = dreamy(S); if (q.left > 0) { q.left--; return true; } if (q.y >= S.year || rand(S) >= DREAMY) return false; q.y = S.year; q.left = rand(S) < 0.3 ? 2 : 1; return true; }
-const destEv = (S, why, q0) => { const o = { e: 'dest', node: S.dest }; if (why) o.why = why; if (ownly(S) && nodes[S.dest].dream) { o.left = S.dreamy.left; if (q0 !== S.dreamy.y) o.open = 1; } else if (ownly(S) && q0 === S.dreamy.y && S.dlog.length > 1 && nodes[S.dlog[S.dlog.length - 2]].dream) o.close = 1; return o; };
+const destEv = (S, why, q0) => { const o = { e: 'dest', node: S.dest }; if (why) o.why = why; if (seasonal(S) && nodes[S.dest].dream) { o.left = S.dreamy.left; if (q0 !== S.dreamy.y) o.open = 1; } else if (seasonal(S) && q0 === S.dreamy.y && S.dlog.length > 1 && nodes[S.dlog[S.dlog.length - 2]].dream) o.close = 1; return o; };
 const newDest = (S, from, why) => { const y = S.dreamy ? S.dreamy.y : 0; S.dest = nextDest(S, from); S.out.push(destEv(S, why, y)); };
 function nextDest(S, from) {
   const d0 = dist(S, from), far = S.seats.map(p => dist(S, p.at)), even = S.cfg.v >= DESTX, log = S.dlog || (S.dlog = []);
   let list = even ? stations.filter(s => d0[s.id] >= 1 && far.every(d => d[s.id] >= 1)) : stations.filter(s => d0[s.id] >= 7 && d0[s.id] <= 20 && far.every(d => d[s.id] >= 4));
-  const own = ownly(S), dr = own && season(S); if (own) list = list.filter(s => !!s.dream === dr);
+  const own = seasonal(S), dr = own && season(S); if (own) list = list.filter(s => !!s.dream === dr);
   if (!list.length) list = stations.filter(s => d0[s.id] >= 5 && far.every(d => d[s.id] >= 1));
   if (!list.length) list = stations.filter(s => d0[s.id] >= 3);
   let id;
@@ -919,5 +921,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, routed, flyTo, ways, giants, minis, ownly, canBus, busTo, comeback, duelOpen, DUP, QUIZ, VS, TURN, DIS, touches, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, routed, flyTo, ways, giants, minis, ownly, seasonal, canBus, busTo, comeback, duelOpen, DUP, QUIZ, VS, TURN, DIS, touches, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);

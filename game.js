@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 35, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const RULE = 18, SELL = 20, UP = 35, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。版29で、空港とカード売り場を、駅とは別のマスにした（飛行機は空港のマスから空港のマスへ。カードの買い物は売り場のマスで）。みんなで遊ぶ部屋は、作った版の決まりのまま）
+const VER = 36, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const RULE = 18, SELL = 20, UP = 36, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。版29で、空港とカード売り場を、駅とは別のマスにした（飛行機は空港のマスから空港のマスへ。カードの買い物は売り場のマスで）。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -16,7 +16,7 @@ const money = v => fmt(v).replace(/円$/, ''), MONTHS = [4, 5, 6, 7, 8, 9, 10, 1
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 保存できなくても遊べる */ } };
 const newId = () => { const a = new Uint32Array(2); crypto.getRandomValues(a); return a[0].toString(36) + a[1].toString(36); };
 const NARABI = [0, 1, 3, 4, 2, 5, 6];   // キャラ選びで並べる順（番号そのものは保存と通信に使うので変えない）
-const P = Object.assign({ id: newId(), name: '', char: 0, bgm: true, se: true, speed: 0, full: true, years: 1, level: 1, back: 1 }, load('aosu_me', {}));
+const P = Object.assign({ id: newId(), name: '', char: 0, bgm: true, se: true, speed: 0, full: true, years: 1, level: 1, back: 1, sea: 1 }, load('aosu_me', {}));
 if (DEV) { const q = new URLSearchParams(location.search); if (q.get('id')) { P.id = q.get('id'); P.name = q.get('id'); P.char = +(q.get('char') || 0); P.test = true; P.full = false; } }   // 手元の確認：1台で何人分もまねる
 if (!P.name) { try { P.name = (localStorage.getItem('aoringo_name_v1') || '').trim().slice(0, 8); } catch (e) { /* なし */ } }
 const save = () => { if (!P.test) store('aosu_me', P); }; save();
@@ -972,7 +972,7 @@ function leave() {
   link.stop(); link.r = ''; reset(); if (lock) lock.release().catch(() => {}); $('net').classList.remove('on'); go('title'); if (kept) toast(`「保存${kept}」に保存しました`);
 }
 // n＝保存場所。省くと、いまの旅と同じ場所（終わった旅の「もう一回」）
-function solo(log, n) { reset(); slot = n || slot || 1; link.practice(newId() + newId(), log); if (!log) { link.send(['V', VER]); link.send(['O', P.years, P.level, P.back]); joinMe(); go('lobby'); } else { rebuild(); if (room.ver < UP) link.send(['U', UP]); if (S()) begin(); else go('lobby'); } }
+function solo(log, n) { reset(); slot = n || slot || 1; link.practice(newId() + newId(), log); if (!log) { link.send(['V', VER]); link.send(['O', P.years, P.level, P.back, P.sea]); joinMe(); go('lobby'); } else { rebuild(); if (room.ver < UP) link.send(['U', UP]); if (S()) begin(); else go('lobby'); } }
 const soloText = i => i ? `${i.years}年の旅　${i.y}年目 ${MONTHS[i.m]}月` : '旅のとちゅう', soloWhen = at => { const d = new Date(at); return `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 // 保存場所をえらぶ窓：つづきから遊ぶ・空いている場所で新しく始める・いらない旅を消す
 function soloWin() {
@@ -993,7 +993,7 @@ function soloDel(n) {
 $('solo').addEventListener('click', e => { if (e.target === $('solo')) $('solo').classList.remove('on'); });
 // 取ってある旅がなければ、そのまま「保存1」で始める。あれば、つづきか新しい旅かをえらぶ窓を出す
 $('bSolo').addEventListener('click', () => { snd.tap(); if (!ready()) return; if (SLOTS.some(n => soloLive(n))) soloWin(); else { full(); solo(null, 1); } });
-$('bNew').addEventListener('click', e => { snd.tap(); if (!ready() || !online()) return; full(); wait(e.currentTarget, async () => { reset(); const r = await link.create([['V', VER], ['O', P.years, P.level, P.back], ['J', P.id, P.name, P.char]]); store2(r); go('lobby'); }); });
+$('bNew').addEventListener('click', e => { snd.tap(); if (!ready() || !online()) return; full(); wait(e.currentTarget, async () => { reset(); const r = await link.create([['V', VER], ['O', P.years, P.level, P.back, P.sea], ['J', P.id, P.name, P.char]]); store2(r); go('lobby'); }); });
 $('bJoin').addEventListener('click', () => { snd.tap(); if (!ready() || !online()) return; $('jmsg').textContent = ''; $('code').value = hashRoom; go('join'); if (!hashRoom) $('code').focus(); });
 $('jBack').addEventListener('click', () => { snd.tap(); go('title'); });
 $('jGo').addEventListener('click', e => { snd.tap(); enter(e.currentTarget, $('code').value); }); $('code').addEventListener('keydown', e => { if (e.key === 'Enter') $('jGo').click(); });
@@ -1020,8 +1020,8 @@ function lobby() {
   }
   $('lTitle').textContent = local ? 'ひとり旅の準備' : '部屋の番号';
   for (let i = 0; i < 4; i++) { const p = room.people[i], d = el('div', 'seat' + (p ? '' : ' cpu')); if (p) { d.append(avatar(p.char, 46, 50, 0.4, 'wave', 'joy')); const sp = el('span', '', p.name + (p.id === P.id ? '（あなた）' : '')); sp.append(el('i', '', CAST[p.char].name + '・' + E.SKILL[p.char][0] + (i || local ? '' : '・部屋をつくった人'))); d.append(sp); } else { const c = el('canvas'); c.width = c.height = 1; c.style.opacity = 0; d.append(c, el('span', '', local ? 'コンピューター' : 'あき')); d.lastChild.append(el('i', '', local ? '出発の時に決まります' : 'コンピューターが入ります')); } L2.append(d); }
-  const host = mine === 0, set = (n, v) => { if (!host) return; P[n] = v; save(); const o = { years: P.years, level: P.level, back: P.back }; act(['O', o.years, o.level, o.back], false); if (n === 'back') toast(v ? (o.years > 1 ? 'あり：最後の年は、下の人ほど賞金とカードがふえます。' + (link.local ? '' : '3月に、みんなで「最後の大勝負」！') : link.local ? '1年のひとり旅では、ありでも なしでも同じです' : 'あり：3月に、みんなで「最後の大勝負」をします') : 'なし：さいごまで実力勝負の旅です'); if (!link.local) { room.opt = o; } lobbyKey = ''; };
-  for (const [cap, n, list] of [['旅の長さ（1年で約20分）', 'years', [[1, '1年'], [2, '2年'], [3, '3年'], [5, '5年'], [10, '10年'], [20, '20年']]], ['コンピューター', 'level', [[0, 'よわい'], [1, 'ふつう'], [2, 'つよい']]], ['最後の年の一発逆転', 'back', [[1, 'あり'], [0, 'なし']]]]) { const d = el('div', 'opt' + (list.length > 5 ? ' six' : '')); d.append(el('span', '', cap)); for (const [v, t] of list) { const b = btn('sub' + (room.opt[n] === v ? ' on' : ''), t, () => set(n, v)); b.disabled = !host && room.opt[n] !== v; d.append(b); } O.append(d); }
+  const host = mine === 0, set = (n, v) => { if (!host) return; P[n] = v; save(); const o = { years: P.years, level: P.level, back: P.back, sea: P.sea }; act(['O', o.years, o.level, o.back, o.sea], false); if (n === 'sea') toast(v ? '多め：目的地の3割ほどが夢の国。\n「夢の国シーズン」が来る年があります' : 'ふつう：日本じゅうから まんべんなく。\n夢の国は1割ほどです'); if (n === 'back') toast(v ? (o.years > 1 ? 'あり：最後の年は、下の人ほど賞金アップ。' + (link.local ? '' : '\n3月に、みんなで「最後の大勝負」！') : link.local ? '1年のひとり旅では、ありでも なしでも同じです' : 'あり：3月に、みんなで「最後の大勝負」をします') : 'なし：さいごまで実力勝負の旅です'); if (!link.local) { room.opt = o; } lobbyKey = ''; };
+  for (const [cap, n, list] of [['旅の長さ（1年で約20分）', 'years', [[1, '1年'], [2, '2年'], [3, '3年'], [5, '5年'], [10, '10年'], [20, '20年']]], ['コンピューター', 'level', [[0, 'よわい'], [1, 'ふつう'], [2, 'つよい']]], ['最後の年の一発逆転', 'back', [[1, 'あり'], [0, 'なし']]], ['夢の国', 'sea', [[1, '多め'], [0, 'ふつう']]]]) { const d = el('div', 'opt' + (list.length > 5 ? ' six' : '')); d.append(el('span', '', cap)); for (const [v, t] of list) { const b = btn('sub' + (room.opt[n] === v ? ' on' : ''), t, () => set(n, v)); b.disabled = !host && room.opt[n] !== v; d.append(b); } if (n === 'back') O.append(el('div', 'pair')); (n === 'back' || n === 'sea' ? O.lastChild : O).append(d); }   // 2つから選ぶ設定は、横に並べる
   if (local) { const d = el('div', 'opt'); d.append(el('span', '', `表示の速さ（${SPEED_NOTE[speed()]}）`)); SPEEDS.forEach((t, v) => d.append(btn('sub' + (speed() === v ? ' on' : ''), t, () => { P.speed = v; save(); lobbyKey = ''; }))); O.append(d); }
   $('lNote').textContent = mine < 0 ? 'この部屋は満席です。' : local ? `この旅は「保存${slot}」に入ります。とちゅうでやめても、つづきから遊べます。` : host ? 'そろったら「出発する」を押してください。' : `${room.people[0].name}さんが出発するのを待っています。`; $('lStart').disabled = !host; $('lStart').style.display = host ? '' : 'none';
 }
@@ -1055,7 +1055,7 @@ function rideSure(kind) {
 }
 function menu() {
   const B = $('menuBox'), s = S(), m = el('div', 'menu'), x = me >= 0 ? s.seats[me] : null; head(B, link.local ? `メニュー（保存${slot}）` : 'メニュー（部屋 ' + link.r + '）');
-  const tide = E.tide(s), info = [`目的地の賞金 ${fmt(s.bonus)}`, E.ownly(s) && s.dreamy && M.nodes[s.dest].dream ? '夢の国シーズン' + (s.dreamy.left ? `（このあと あと${s.dreamy.left}か所）` : '（さいごの目的地）') : '', s.back ? '大逆転ボーナス ' + [0, 1, 2, 3].filter(i => s.back[i] > 1).sort((x, y) => s.back[y] - s.back[x]).map(i => `${label(i)}さん${s.back[i]}倍`).join('・') : '', tide[0] >= 1.5 ? '夏：青マス多め・赤マス少なめ' : tide[1] >= 1.5 ? '冬：赤マス多め・青マス少なめ' : '', s.eco > 0 ? `好景気（あと${s.ecoLeft}か月）` : s.eco < 0 ? `不景気（あと${s.ecoLeft}か月）` : '', s.fest ? `${M.nodes[s.fest.node].name}で${s.fest.kind === 'm' ? 'ライブ' : 'パレード'}（あと${s.fest.left}か月）` : '', Object.keys(s.traps).length ? `影マス ${Object.keys(s.traps).length}つ` : ''].filter(Boolean), t0 = el('p', 'c tags'); info.forEach(v => t0.append(el('em', '', v))); B.append(t0);
+  const tide = E.tide(s), info = [`目的地の賞金 ${fmt(s.bonus)}`, E.seasonal(s) && s.dreamy && M.nodes[s.dest].dream ? '夢の国シーズン' + (s.dreamy.left ? `（このあと あと${s.dreamy.left}か所）` : '（さいごの目的地）') : '', s.back ? '大逆転ボーナス ' + [0, 1, 2, 3].filter(i => s.back[i] > 1).sort((x, y) => s.back[y] - s.back[x]).map(i => `${label(i)}さん${s.back[i]}倍`).join('・') : '', tide[0] >= 1.5 ? '夏：青マス多め・赤マス少なめ' : tide[1] >= 1.5 ? '冬：赤マス多め・青マス少なめ' : '', s.eco > 0 ? `好景気（あと${s.ecoLeft}か月）` : s.eco < 0 ? `不景気（あと${s.ecoLeft}か月）` : '', s.fest ? `${M.nodes[s.fest.node].name}で${s.fest.kind === 'm' ? 'ライブ' : 'パレード'}（あと${s.fest.left}か月）` : '', Object.keys(s.traps).length ? `影マス ${Object.keys(s.traps).length}つ` : ''].filter(Boolean), t0 = el('p', 'c tags'); info.forEach(v => t0.append(el('em', '', v))); B.append(t0);
   const t = (on, a, b, fn) => m.append(btn('sub' + (on ? ' on' : ''), on ? a : b, fn)), close = () => $('menu').classList.remove('on');
   if (x && s.phase !== 'over') t(x.away, 'おまかせ中（もどる）', 'おまかせにする', () => { if (x.away) goBack(); else act([0, me, 'a'], false); close(); });
   if (link.local) m.append(btn('sub', '表示の速さ：' + SPEEDS[speed()], () => { P.speed = (speed() + 1) % 3; save(); menu(); }));   // みんなで遊ぶ時は全員同じ速さ
