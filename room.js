@@ -10,7 +10,7 @@ function feed(R, ev) {                               // 通ったら true
   if (k === 'H') { R.seed = String(ev[1]); return true; }
   if (k === 'J') { const p = R.people.find(x => x.id === ev[1]); if (R.S) return false; const name = String(ev[2]).slice(0, 8), char = Math.max(0, Math.min(6, ev[3] | 0)); if (p) { p.name = name; p.char = char; return true; } if (R.people.length >= 4) return false; R.people.push({ id: String(ev[1]), name, char }); return true; }
   if (k === 'L') { if (R.S) return false; const n = R.people.length; R.people = R.people.filter(x => x.id !== ev[1]); return R.people.length < n; }
-  if (k === 'O') { if (R.S) return false; R.opt = { years: [1, 2, 3, 5, 10].includes(ev[1]) ? ev[1] : 1, level: [0, 1, 2].includes(ev[2]) ? ev[2] : 1 }; return true; }
+  if (k === 'O') { if (R.S) return false; R.opt = { years: [1, 2, 3, 5, 10].includes(ev[1]) || (ev[1] === 20 && R.ver >= 32) ? ev[1] : 1, level: [0, 1, 2].includes(ev[2]) ? ev[2] : 1 }; return true; }
   if (k === 'S') { if (R.S || ev[1] !== R.game + 1 || !R.people.length) return false; R.game++; R.S = E.start(R.seed + '#' + R.game, R.people, Object.assign({ v: R.ver }, R.opt)); return true; }
   if (k === 'N') { if (!R.S || R.S.phase !== 'over' || ev[1] !== R.game) return false; R.S = null; return true; }
   // 途中から：コンピューターか「おまかせ」の席に、人が入る ['T', id, 席, 名前]

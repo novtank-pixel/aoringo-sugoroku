@@ -2,8 +2,8 @@
 // 地図と駅＝map.js、遊びの進行＝engine.js、部屋と通信＝room.js、絵＝draw.js、文＝words.js
 (() => {
 'use strict';
-const VER = 31, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
-const RULE = 18, SELL = 20, UP = 31, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。版29で、空港とカード売り場を、駅とは別のマスにした（飛行機は空港のマスから空港のマスへ。カードの買い物は売り場のマスで）。みんなで遊ぶ部屋は、作った版の決まりのまま）
+const VER = 32, API_WEB = 'https://script.google.com/macros/s/AKfycbwVVbbiinyzIrqG1TEEEKCDyHCQziqSGj6SBW2NmRuezTXhe-CyUSqqKi8DMUPZeDN7/exec';                        // API_WEB＝公開した時の中継係の宛先（空の間は、公開ページでは「ひとりで遊ぶ」だけ）
+const RULE = 18, SELL = 20, UP = 32, sameRule = v => v >= RULE && v <= VER;   // RULE＝旅の決まりが今と同じ、いちばん古い版。版18で駅とマスが増え、乗船スタンプも足したので、それより前の版の「つづき」と部屋は開けない（決まりを変える直しをしたら、RULE をその版の番号にする。変えない直しの時は、そのまま）。SELL＝カードを売れるようになった版（売る操作を足しただけで、前の旅の流し直しは変わらないので、RULE はそのまま）。UP＝ひとり旅のつづきを開いた時に、旅の決まりをこの版まで上げる（版21で「どこでも改札」をなくした。版23で、新幹線も出た目ちょうどの駅にだけ止まれるようにした。版25で、目的地を日本全国まんべんなく選ぶようにした。版27で、「おまかせ」からもどる合図がすぐ効くようにした。版29で、空港とカード売り場を、駅とは別のマスにした（飛行機は空港のマスから空港のマスへ。カードの買い物は売り場のマスで）。みんなで遊ぶ部屋は、作った版の決まりのまま）
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), API = DEV ? 'api' : API_WEB;
 const E = TETSU, M = TMAP, DR = TDRAW, CAST = HAI.CAST, TAU = Math.PI * 2, $ = id => document.getElementById(id), fmt = E.fmt;
 const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches);
@@ -670,7 +670,7 @@ function stampView() {
 function chart(s) {
   const w = 300, h = 124, d = 2, c = el('canvas', 'chart'), q = c.getContext('2d'), Hs = s.hist, n = Hs.length; c.width = w * d; c.height = h * d; q.scale(d, d); if (n < 2) return c;
   const all = Hs.flat(), mx = Math.max(1000, ...all), mn = Math.min(0, ...all), X = k => 10 + (w - 20) * k / (n - 1), Y = v => h - 16 - (h - 34) * (v - mn) / (mx - mn);
-  q.fillStyle = 'rgba(10,14,46,.55)'; DR.rr(q, 0, 0, w, h, 12); q.fill(); q.strokeStyle = 'rgba(255,255,255,.14)'; q.lineWidth = 1; for (let y = 1; y <= s.year; y++) { const x = X(Math.min(n - 1, y * 12)); q.beginPath(); q.moveTo(x, 12); q.lineTo(x, h - 14); q.stroke(); DR.txt(q, y + '年', x - 3, h - 7, 9, '#b9bce6', 'right'); }
+  q.fillStyle = 'rgba(10,14,46,.55)'; DR.rr(q, 0, 0, w, h, 12); q.fill(); q.strokeStyle = 'rgba(255,255,255,.14)'; q.lineWidth = 1; for (let y = 1; y <= s.year; y++) { const x = X(Math.min(n - 1, y * 12)); q.beginPath(); q.moveTo(x, 12); q.lineTo(x, h - 14); q.stroke(); if (s.year <= 10 || y % 5 === 0) DR.txt(q, y + '年', x - 3, h - 7, 9, '#b9bce6', 'right'); }
   if (mn < 0) { q.strokeStyle = 'rgba(255,140,160,.5)'; q.beginPath(); q.moveTo(8, Y(0)); q.lineTo(w - 8, Y(0)); q.stroke(); }
   [0, 1, 2, 3].forEach(i => { q.strokeStyle = DR.COL[i]; q.lineWidth = i === me ? 3.4 : 2; q.lineJoin = 'round'; q.beginPath(); Hs.forEach((r, k) => k ? q.lineTo(X(k), Y(r[i])) : q.moveTo(X(k), Y(r[i]))); q.stroke(); q.fillStyle = DR.COL[i]; q.beginPath(); q.arc(X(n - 1), Y(Hs[n - 1][i]), 3.4, 0, TAU); q.fill(); });
   DR.txt(q, '総資産のうつりかわり', 10, 9, 10, '#ffe27a', 'left'); DR.txt(q, 'いちばん上 ' + money(mx), w - 10, 9, 9, '#b9bce6', 'right'); return c;
@@ -686,7 +686,7 @@ function settleView() {
 }
 function fin() {
   tvOff(); const s = S(), B = $('finBox'), rk = E.rank(s); head(B, '最終結果'); AOBGM.drums(2); snd.finale(); burst(5);
-  const list = el('div', 'two'); rk.forEach((i, n) => { const d = el('div', 'r' + (n ? '' : ' first')), p = s.seats[i]; const sp = el('span', '', label(i)); sp.append(el('i', '', `到着${p.stat.dest}回・物件${E.count(s, i)}こ`), el('i', '', `スタンプ${p.nst}こ`)); d.append(el('div', 'n', String(n + 1)), avatar(p.char, 52, 56, 0.44, n === 0 ? 'cheer' : n === 3 ? 'cry' : 'wave', n === 0 ? 'joy' : n === 3 ? 'cry' : 'n'), sp, el('b', '', money(E.assets(s, i)))); list.append(d); }); B.append(list);
+  const list = el('div', 'two' + (E.assets(s, rk[0]) >= 1e7 ? ' long' : '')); rk.forEach((i, n) => { const d = el('div', 'r' + (n ? '' : ' first')), p = s.seats[i]; const sp = el('span', '', label(i)); sp.append(el('i', '', `到着${p.stat.dest}回`), el('i', '', `物件${E.count(s, i)}こ`), el('i', '', `スタンプ${p.nst}こ`)); d.append(el('div', 'n', String(n + 1)), avatar(p.char, 52, 56, 0.44, n === 0 ? 'cheer' : n === 3 ? 'cry' : 'wave', n === 0 ? 'joy' : n === 3 ? 'cry' : 'n'), sp, el('b', '', money(E.assets(s, i)))); list.append(d); }); B.append(list);
   const my = me >= 0 && !s.seats[me].cpu ? s.seats[me] : null, yrs = s.cfg.years;
   if (my && finSeed !== s.seed) { finSeed = s.seed; finBest = record(my.name, my.char, yrs, E.assets(s, me)); }
   if (my && bestOf(my.name, yrs) > 0) { const note = el('p', 'c'); note.style.cssText = 'margin:8px 0 2px'; if (finBest && finSeed === s.seed) note.append(el('em', 'oshi', '自己ベスト！')); note.append(`${yrs}年の旅の最高資産額 ${fmt(bestOf(my.name, yrs))}`); B.append(note); }
@@ -887,7 +887,7 @@ function lobby() {
   $('lTitle').textContent = local ? 'ひとり旅の準備' : '部屋の番号';
   for (let i = 0; i < 4; i++) { const p = room.people[i], d = el('div', 'seat' + (p ? '' : ' cpu')); if (p) { d.append(avatar(p.char, 46, 50, 0.4, 'wave', 'joy')); const sp = el('span', '', p.name + (p.id === P.id ? '（あなた）' : '')); sp.append(el('i', '', CAST[p.char].name + '・' + E.SKILL[p.char][0] + (i || local ? '' : '・部屋をつくった人'))); d.append(sp); } else { const c = el('canvas'); c.width = c.height = 1; c.style.opacity = 0; d.append(c, el('span', '', local ? 'コンピューター' : 'あき')); d.lastChild.append(el('i', '', local ? '出発の時に決まります' : 'コンピューターが入ります')); } L2.append(d); }
   const host = mine === 0, set = (n, v) => { if (!host) return; P[n] = v; save(); const o = { years: P.years, level: P.level }; act(['O', o.years, o.level], false); if (!link.local) { room.opt = o; } lobbyKey = ''; };
-  for (const [cap, n, list] of [['旅の長さ（1年で約20分）', 'years', [[1, '1年'], [2, '2年'], [3, '3年'], [5, '5年'], [10, '10年']]], ['コンピューター', 'level', [[0, 'よわい'], [1, 'ふつう'], [2, 'つよい']]]]) { const d = el('div', 'opt'); d.append(el('span', '', cap)); for (const [v, t] of list) { const b = btn('sub' + (room.opt[n] === v ? ' on' : ''), t, () => set(n, v)); b.disabled = !host && room.opt[n] !== v; d.append(b); } O.append(d); }
+  for (const [cap, n, list] of [['旅の長さ（1年で約20分）', 'years', [[1, '1年'], [2, '2年'], [3, '3年'], [5, '5年'], [10, '10年'], [20, '20年']]], ['コンピューター', 'level', [[0, 'よわい'], [1, 'ふつう'], [2, 'つよい']]]]) { const d = el('div', 'opt' + (list.length > 5 ? ' six' : '')); d.append(el('span', '', cap)); for (const [v, t] of list) { const b = btn('sub' + (room.opt[n] === v ? ' on' : ''), t, () => set(n, v)); b.disabled = !host && room.opt[n] !== v; d.append(b); } O.append(d); }
   if (local) { const d = el('div', 'opt'); d.append(el('span', '', `表示の速さ（${SPEED_NOTE[speed()]}）`)); SPEEDS.forEach((t, v) => d.append(btn('sub' + (speed() === v ? ' on' : ''), t, () => { P.speed = v; save(); lobbyKey = ''; }))); O.append(d); }
   $('lNote').textContent = mine < 0 ? 'この部屋は満席です。' : local ? `この旅は「保存${slot}」に入ります。とちゅうでやめても、つづきから遊べます。` : host ? 'そろったら「出発する」を押してください。' : `${room.people[0].name}さんが出発するのを待っています。`; $('lStart').disabled = !host; $('lStart').style.display = host ? '' : 'none';
 }
