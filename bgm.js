@@ -29,6 +29,10 @@ const SONGS = {
     '76:1 79:1 76:1 72:1 76:2 79:2', '81:1 84:1 81:1 76:1 81:2 84:2', '77:1 81:1 77:1 74:1 77:2 81:2', '79:1 83:1 86:1 83:1 79:4', '84:2 79:1 76:1 79:2 84:2', '88:2 84:1 81:1 84:4', '81:1 77:1 81:1 84:1 89:2 84:2', '86:2 83:2 79:2 0:2'] },
   tanuki: { bpm: 92, style: 'doom', lead: 'brass', ch: 'Am Am Dm E Am Gm E E', mel: [
     '57:3 57:1 60:2 57:2', '64:3 63:1 64:4', '62:3 62:1 65:2 62:2', '64:2 68:2 71:4', '69:3 69:1 72:2 69:2', '70:3 69:1 67:4', '68:1 0:1 68:1 0:1 68:2 65:2', '64:6 0:2'] },
+  // 影の大王の巨大化：足ぶみの太鼓と、遊園地のオルガン。だれの番でも流れる
+  giant: { bpm: 146, style: 'stomp', lead: 'organ', ch: 'Em Em F Em Em C B7 B7 Am Am Em Em F Dm B7 B7', mel: [
+    '64:1 0:1 64:1 65:1 67:2 64:2', '71:3 70:1 67:2 64:2', '65:1 0:1 65:1 67:1 69:2 65:2', '71:2 72:1 71:1 67:4', '76:1 0:1 76:1 77:1 79:2 76:2', '79:3 77:1 76:2 72:2', '75:2 78:2 81:2 78:1 75:1', '71:1 0:1 71:1 0:1 75:2 0:2',
+    '72:3 71:1 69:2 72:2', '76:2 75:1 76:1 81:4', '79:3 78:1 76:2 71:2', '67:2 71:2 76:4', '77:1 77:1 81:1 77:1 84:2 81:2', '77:2 74:2 69:2 74:2', '75:1 78:1 81:1 84:1 83:2 81:2', '83:2 0:1 83:1 83:2 0:2'] },
   star: { bpm: 108, style: 'march', lead: 'brass', pad: 1, ch: 'F G Em Am Dm G C C', mel: ['81:3 84:1 89:4', '83:3 86:1 91:4', '88:2 86:1 83:1 79:4', '84:2 83:1 81:1 76:4', '77:2 81:2 86:3 84:1', '83:2 79:2 86:4', '84:3 79:1 76:2 79:2', '84:6 0:2'] },
   trio: { bpm: 122, style: 'bounce', lead: 'brass', ch: 'F C Dm Bb F C Bb C', mel: ['77:1 0:1 77:1 81:1 84:2 0:2', '79:1 0:1 79:1 76:1 72:2 0:2', '74:1 0:1 74:1 77:1 81:2 0:2', '82:1 81:1 79:1 77:1 74:2 0:2', '77:1 81:1 84:1 89:3 88:1 86:1', '84:2 79:1 84:1 88:2 84:2', '86:1 82:1 86:1 89:2 86:1 82:2', '84:2 88:2 84:3 0:1'] },
   // ここから、地方ごとの曲
@@ -100,7 +104,10 @@ function synth(b, m, t, dur, vol) {      // 明るいシンセ
   osc(b, 'square', hz(m), t, t + dur, [[t + 0.012, vol * 0.3], [t + dur * 0.75, vol * 0.22], [t + dur, 0.0001]], f); const o = osc(b, 'sawtooth', hz(m), t, t + dur, [[t + 0.012, vol * 0.3], [t + dur * 0.75, vol * 0.22], [t + dur, 0.0001]], f); o.detune.value = 9;
 }
 function tuba(b, m, t, dur, vol) { osc(b, 'square', hz(m), t, t + dur, [[t + 0.02, vol * 0.5], [t + dur * 0.6, vol * 0.35], [t + dur, 0.0001]]); osc(b, 'sine', hz(m), t, t + dur, [[t + 0.02, vol], [t + dur, 0.0001]]); }
-const LEAD = { pluck: [pluck, 0.13], brass: [brass, 0.12], flute: [flute, 0.11], fue: [fue, 0.1], whistle: [whistle, 0.1], bell: [bell, 0.085], musicbox: [musicbox, 0.1], koto: [koto, 0.16], sanshin: [sanshin, 0.15], epiano: [epiano, 0.11], synth: [synth, 0.13], tuba: [tuba, 0.1] };
+function organ(b, m, t, dur, vol) {      // 遊園地の、少しくるった手まわしオルガン。低い音も重ねて、重々しく
+  const f = lowpass(b, t, 3400, 3400, 1, b.lead); for (const [k, v, type, dt] of [[1, 0.34, 'square', -6], [1, 0.34, 'square', 8], [0.5, 0.5, 'sawtooth', 0], [2, 0.16, 'square', 4], [3, 0.07, 'square', 0]]) { const o = osc(b, type, hz(m) * k, t, t + dur, [[t + 0.015, vol * v], [t + dur * 0.8, vol * v * 0.8], [t + dur, 0.0001]], f); o.detune.value = dt; if (k === 1) vib(b, o, t, t + dur, 6.3, hz(m) * 0.006); }
+}
+const LEAD = { organ: [organ, 0.13], pluck: [pluck, 0.13], brass: [brass, 0.12], flute: [flute, 0.11], fue: [fue, 0.1], whistle: [whistle, 0.1], bell: [bell, 0.085], musicbox: [musicbox, 0.1], koto: [koto, 0.16], sanshin: [sanshin, 0.15], epiano: [epiano, 0.11], synth: [synth, 0.13], tuba: [tuba, 0.1] };
 // 伴奏の部品
 function bass(b, m, t, dur, vol) { osc(b, 'triangle', hz(m), t, t + dur, [[t + 0.012, vol], [t + dur * 0.6, vol * 0.7], [t + dur, 0.0001]]); osc(b, 'sine', hz(m), t, t + dur, [[t + 0.012, vol * 0.5], [t + dur, 0.0001]]); }
 function stab(b, a, t, dur, vol) { for (const m of a) osc(b, 'square', hz(m), t, t + dur, [[t + 0.005, vol], [t + dur, 0.0001]], b.back); }
@@ -177,6 +184,10 @@ function part(b, s, i, t, drums) {
     const ln = [0, null, null, 7, 7, null, null, 0][k]; if (ln != null) bass(b, ch.r + ln, t, E * 1.6, 0.12);
     if (k === 0) keys(b, ch.a, t, E * 3, 0.016); if (k === 5) keys(b, ch.a, t, E * 2, 0.013);
     if ((bar % 2 ? [2, 5] : [0, 3, 6]).includes(k)) click(b, t, 0.03, 1700); noise(b, t, 0.04, k % 2 ? 0.014 : 0.007, 8500); if (k === 0) kick(b, t, 0.08);
+  } else if (s.style === 'stomp') {                    // ドン・ドドン・ドン：巨大な足ぶみ
+    bass(b, ch.r - 12 + (k === 6 ? 12 : k === 7 ? 7 : 0), t, E * 0.8, k % 2 ? 0.1 : 0.17); if (k % 2 === 0) osc(b, 'sawtooth', hz(ch.r), t, t + E * 0.8, [[t + 0.01, 0.035], [t + E * 0.8, 0.0001]], lowpass(b, t, 900, 300, E, b.main));
+    if (k === 0 || k === 3 || k === 4) taiko(b, t, k === 0 ? 0.34 : 0.24); if (k === 2 || k === 6) { snare(b, t, 0.08); stab(b, ch.a, t, E * 0.8, 0.016); } if (k === 7) stab(b, ch.a, t, E * 0.4, 0.01);
+    noise(b, t, 0.03, k % 2 ? 0.02 : 0.01, 8000); if (k === 0 && bar % 4 === 0) { noise(b, t, 0.7, 0.05, 4500); osc(b, 'sine', hz(40), t, t + 1.6, [[t + 0.01, 0.12], [t + 1.6, 0.0004]]); ting(b, t, 0.05, 330); } if (fill) { taiko(b, t, 0.2); taiko(b, t + E / 2, 0.16); }
   } else if (s.style === 'rock') {                     // 8分きざみの低音で、ぐいぐい進む
     bass(b, ch.r + (k === 7 ? 7 : 0), t, E * 0.8, k % 2 ? 0.09 : 0.13);
     if (k === 0 || k === 3 || k === 6) stab(b, ch.a, t, E * 0.9, 0.012);

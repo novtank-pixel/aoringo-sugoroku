@@ -543,6 +543,7 @@ function map(g, cam, W, H, S, v, t) {
   // コマ
   const at = new Map(); v.tok.forEach((p, i) => { const k = Math.round(p.x) + ',' + Math.round(p.y); if (!at.has(k)) at.set(k, []); at.get(k).push(i); });
   const order = v.tok.map((p, i) => i).sort((a, b) => (a === v.actor) - (b === v.actor) || v.tok[a].y - v.tok[b].y), s = Math.max(0.9, Math.min(2.6, 0.8 / cam.z));
+  if (v.giant && v.tanuki >= 0) { const p = v.tok[v.tanuki]; window.AOGIANT.onMap(g, p.x + 6 * s, p.y - (p.lift || 0) - 6 * s, 1.35 * s, t, v.opts ? 0.34 : 0.94); }   // 巨大化した大王は、コマの後ろにそびえる
   for (const i of order) {
     const p = v.tok[i], l = at.get(Math.round(p.x) + ',' + Math.round(p.y)), k = l.indexOf(i), ox = (k - (l.length - 1) / 2) * 22 * s, x = p.x + ox; let y = p.y + 5 - (p.lift || 0);
     g.fillStyle = 'rgba(0,0,0,.35)'; oval(g, x, p.y + 7, 14 * s, 5.5 * s);
@@ -551,7 +552,7 @@ function map(g, cam, W, H, S, v, t) {
     if (v.shield && v.shield[i]) glow(g, '#ffd45a', x, y - 16 * s, 34 * s, 0.5 + 0.2 * Math.sin(t * 5));
     window.HAI.who(g, p.char, x, y, 0.36 * s, i === v.actor ? (p.moving ? 'jump' : 'idle') : 'idle', (t * 1.4) % 1.3, t + i, v.tanuki === i ? 'worry' : i === v.actor ? 'joy' : 'n');
     if (p.ride) { g.fillStyle = COL[i]; circ(g, x, y - 47 * s, 3.4 * s); }
-    if (v.tanuki === i) tanuki(g, x + 34 * s, y + 4, 0.52 * s, t, v.big);
+    if (v.tanuki === i && !v.giant) tanuki(g, x + 34 * s, y + 4, 0.52 * s, t, v.big);
     if (v.fairy === i) fairy(g, x - 27 * s, y - 34 * s, 0.34 * s, t + i);
     if (v.rest && v.rest[i]) outlined(g, 'Zzz', x + 14 * s, y - 46 * s - Math.sin(t * 2) * 3, 12 * s, '#cfe6ff');
     if (i === v.actor && !p.moving) { const ay = y - 50 * s - Math.abs(Math.sin(t * 5)) * 5; g.fillStyle = COL[i]; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 9 * s, ay - 10 * s); g.lineTo(x + 9 * s, ay - 10 * s); g.lineTo(x, ay); g.closePath(); g.fill(); g.stroke(); }

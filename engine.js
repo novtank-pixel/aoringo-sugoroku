@@ -76,7 +76,7 @@ const sprint = S => S.year === S.cfg.years && S.mi >= 9;   // 最後の年の1�
 
 // ---------- 旅の始まり ----------  people = [{id, name, char}]（1〜4人）。足りない席は、だれも選んでいないキャラのコンピューター
 function start(seed, people, cfg) {
-  const S = { seed: String(seed), rc: 0, cfg: { years: cfg.years, level: cfg.level, v: cfg.v | 0 }, year: 1, mi: 0, turn: 0, q: 1, phase: 'turn', out: [], log: [], dest: -1, bonus: 0, tanuki: -1, tanAge: 0, fairy: -1, fairyLeft: 0, owner: new Array(props.length).fill(-1), lv: new Array(props.length).fill(0), opts: null, dice: null, fly: null, ask: null, eco: 0, ecoLeft: 0, fest: null, traps: {}, hist: [], arrivals: new Array(stations.length).fill(0) };
+  const S = { seed: String(seed), rc: 0, cfg: { years: cfg.years, level: cfg.level, v: cfg.v | 0 }, year: 1, mi: 0, turn: 0, q: 1, phase: 'turn', out: [], log: [], dest: -1, bonus: 0, tanuki: -1, tanAge: 0, giant: 0, gdone: [], fairy: -1, fairyLeft: 0, owner: new Array(props.length).fill(-1), lv: new Array(props.length).fill(0), opts: null, dice: null, fly: null, ask: null, eco: 0, ecoLeft: 0, fest: null, traps: {}, hist: [], arrivals: new Array(stations.length).fill(0) };
   const used = new Set(people.map(p => p.char)), free = [0, 1, 2, 3, 4, 5, 6].filter(c => !used.has(c));
   for (let i = free.length - 1; i > 0; i--) { const j = ri(S, 0, i); [free[i], free[j]] = [free[j], free[i]]; }
   S.seats = people.slice(0, 4).map(p => ({ id: p.id, name: p.name, char: p.char, cpu: false, away: false }));
@@ -161,13 +161,13 @@ function embark(S, i) {
   else if (lv) { pay(S, i, round(lv * 300 * yf(S)), 'gift'); if (lv >= 3) gain(S, i, drawCard(S)); }
 }
 // 影の大王がつく。ランタンと青りんごの精は、1回ふせぐ
-function setKing(S, to, from) {
+function setKing(S, to, from, by) {
   const q = S.seats[to];
   if (q.shield > 0) { S.out.push({ e: 'block', s: to, k: 'lantern' }); return false; }
   if (S.fairy === to) { S.fairy = -1; S.fairyLeft = 0; S.out.push({ e: 'block', s: to, k: 'fairy' }); return false; }
-  S.tanuki = to; S.tanAge = 0; S.out.push({ e: 'tanuki', s: to, from }); return true;
+  const g = S.giant; S.tanuki = to; S.tanAge = 0; const o = { e: 'tanuki', s: to, from }; if (g) o.g = g; if (by) o.by = by; S.out.push(o); return true;   // 巨大化した大王は、巨大なまま（のこりの回数も そのまま）うつる
 }
-function kingHome(S) { if (S.tanuki < 0) return; const s = S.tanuki; S.tanuki = -1; S.tanAge = 0; S.out.push({ e: 'kingHome', s }); }
+function kingHome(S) { if (S.tanuki < 0) return; const s = S.tanuki, g = S.giant; S.tanuki = -1; S.tanAge = 0; S.giant = 0; S.out.push(g ? { e: 'kingHome', s, g } : { e: 'kingHome', s }); }
 function giveFairy(S, i) { if (S.tanuki === i) kingHome(S); S.fairy = i; S.fairyLeft = 3; S.out.push({ e: 'fairy', s: i }); }
 function hop(S, i, to) { S.seats[i].at = to; S.out.push({ e: 'fly', s: i, to }); }   // 飛んで動く（着いた時のことは起きない）
 
@@ -188,7 +188,8 @@ const AIRX = 29, airSq = S => S.cfg.v >= AIRX, airList = S => airSq(S) ? M.ports
 // ちょうど n 歩（来た道をすぐには戻らない。行き止まりは戻れる）。目的地も、数がぴったりの時だけ止まれる（通りすぎるだけでは着かない）
 // 空港とカード売り場のマス（決まり29から）は、最後の1歩でだけ入れる（止まるだけ。通りぬけや、折り返しには使えない）
 function options(S, from, n) {
-  const ends = new Map(); let front = [[from, -1, [from]]]; const others = S.seats.map((p, i) => i === S.turn ? -1 : p.at), hasTan = S.tanuki === S.turn;
+  const ends = new Map(); let front = [[from, -1, [from]]]; const others = S.seats.map((p, i) => i === S.turn ? -1 : p.at), hasTan = S.tanuki === S.turn, kingAt = giants(S) && S.tanuki >= 0 && !hasTan ? S.seats[S.tanuki].at : -1, hit = path => path.indexOf(kingAt, 1) > 0;
+  const better = (np, old) => hasTan ? meets(np) && !meets(old) : kingAt >= 0 && hit(old) && !hit(np);   // 同じ歩数の道が2つある時：大王がついている人は、だれかのいるマスを通る道。ほかの人は、大王のいるマスをよける道（決まり33から）
   const meets = path => path.slice(1).some(x => others.includes(x)), port = airSq(S), road = ways(S) ? 'way' : 'next';
   for (let step = 0; step < n; step++) {
     const next = new Map();
@@ -196,13 +197,13 @@ function options(S, from, n) {
       let l = nodes[at][road].filter(x => x !== prev); if (!l.length) l = nodes[at][road];
       for (const x of l) {
         const np = path.concat(x), key = x + ',' + at;
-        const old = next.get(key); if (!old || (hasTan && meets(np) && !meets(old[2]))) next.set(key, [x, at, np]);
+        const old = next.get(key); if (!old || better(np, old[2])) next.set(key, [x, at, np]);
       }
-      if (port && step === n - 1) for (const x of [nodes[at].port, nodes[at].mart]) if (x != null) { const np = path.concat(x), key = x + ',' + at, old = next.get(key); if (!old || (hasTan && meets(np) && !meets(old[2]))) next.set(key, [x, at, np]); }
+      if (port && step === n - 1) for (const x of [nodes[at].port, nodes[at].mart]) if (x != null) { const np = path.concat(x), key = x + ',' + at, old = next.get(key); if (!old || better(np, old[2])) next.set(key, [x, at, np]); }
     }
     front = [...next.values()];
   }
-  for (const [at, , path] of front) { if (at === from) continue; const old = ends.get(at); if (!old || (hasTan && meets(path) && !meets(old))) ends.set(at, path); }
+  for (const [at, , path] of front) { if (at === from) continue; const old = ends.get(at); if (!old || better(path, old)) ends.set(at, path); }
   if (!ends.size) ends.set(from, [from]);
   return [...ends.entries()].map(([to, path]) => ({ to, path })).sort((a, b) => a.to - b.to);
 }
@@ -264,17 +265,20 @@ function reach(S, i, at) {
   const p = S.seats[i]; let v = S.bonus; if (p.char === 4) v = round(v * 1.15); if (S.eco > 0) v = round(v * 1.2);
   p.stat.dest++; p.stat.yd++; S.arrivals[at]++; S.out.push({ e: 'arrive', s: i, node: at, v }); pay(S, i, v, 'dest');
   const d = dist(S, at), order = [0, 1, 2, 3].filter(k => k !== i).map(k => [d[S.seats[k].at] * 1000 + (1 - rand(S)) * 100, k]).sort((a, b) => b[0] - a[0]);
-  S.tanuki = -1; for (const [, k] of order) if (setKing(S, k, -1)) break;   // いちばん遠い人から順に、つける相手をさがす
+  S.tanuki = -1; for (const [, k] of order) if (setKing(S, k, -1)) break;   // いちばん遠い人から順に、つける相手をさがす（巨大化していたら、巨大なまま）
+  if (S.tanuki < 0 && S.giant) { S.giant = 0; S.out.push({ e: 'giantOff', s: i, k: 'none' }); }   // だれにもつけなかった
   giveFairy(S, i); S.dest = nextDest(S, at); S.out.push({ e: 'dest', node: S.dest });
 }
 // 着いた時に起きること
+// 目的地に着いた時は、そのあと大王がいちばん遠い人へ行くので、ここではついてこない
+const touches = (S, i, at, path) => giants(S) && S.tanuki >= 0 && S.tanuki !== i && at !== S.dest && (at === S.seats[S.tanuki].at || path.indexOf(S.seats[S.tanuki].at, 1) > 0);
 function arrive(S, at, path) {
   const i = S.turn, p = S.seats[i], n = nodes[at];
   if (path.some((id, k) => k < path.length - 1 && !nodes[id].cruise && nodes[path[k + 1]].cruise)) embark(S, i);   // 船でないマスから、船のマスへ＝乗りこんだ
   if (S.tanuki === i) {                              // 通りがかった相手に、影の大王が乗りうつる
     let to = -1; for (const x of path.slice(1)) S.seats.forEach((q, k) => { if (k !== i && q.at === x) to = k; });
     if (to >= 0) setKing(S, to, i);
-  }
+  } else if (touches(S, i, at, path)) setKing(S, i, S.tanuki, 'pass');   // 大王がついている人のマスに止まった・追いぬいた：大王が、ついてくる（決まり33から）
   if (n.type === 's') stamp(S, i, at);
   if (at === S.dest) reach(S, i, at);
   if (S.fest && S.fest.node === at && !S.fest.got[i]) { S.fest.got[i] = 1; const v = round(3000 * yf(S)); S.out.push({ e: 'festJoin', s: i, kind: S.fest.kind, node: at, v }); pay(S, i, v, 'gift'); gain(S, i, drawCard(S)); }
@@ -415,12 +419,38 @@ function answer(S, x) {                              // えらぶ場面の答え
 }
 
 // ---------- 影の大王と、青りんごの精 ----------
+// 巨大化（決まりの版が33からの旅）：ついて4回目の番から、2回に1回の割合で大王が巨大化する。巨大化の間は、ついている人の番の終わりごとに「大あばれ」を GIANT_N 回。
+//   毎回ちがうあばれ方をする（gdone＝もうやった物）。人にうつっても、だれかが目的地に着いても（いちばん遠い人へ、巨大なまま）続き、大王を追いはらうか、暴れつかれると おわる。その前の版で始めた旅は、お金を1回とられるだけのまま
+const GIANTX = 33, GIANT_N = 3, giants = S => S.cfg.v >= GIANTX;
+function rampage(S) {
+  const i = S.turn, p = S.seats[i], half = p.char === 6 ? 0.5 : 1, y = yf(S), mine = props.filter(x => S.owner[x.id] === i), d = dist(S, S.dest); S.giant--; S.tanAge = 0;
+  const ev = (k, o) => S.out.push(Object.assign({ e: 'giant', s: i, k, left: S.giant }, o)), some = (l, n) => { const a = l.slice(), o = []; while (o.length < n && a.length) o.push(a.splice(ri(S, 0, a.length - 1), 1)[0]); return o; };
+  const ACT = {
+    drum: [3, () => true, () => { const hits = Array.from({ length: ri(S, 5, 8) }, () => round(ri(S, 4, 11) * 100 * y * half)), v = hits.reduce((a, b) => a + b, 0); ev('drum', { hits, v }); pay(S, i, -v, 'prank'); }],                       // 大太鼓：たたくたびに、お金がとんでいく
+    parade: [3, () => p.money >= 3000 * y, () => { const v = Math.floor(Math.min(round(p.money * 0.35 * half), round(120000 * y)) / 30) * 30; ev('parade', { v, each: v / 3 }); pay(S, i, -v, 'prank'); for (let k = 0; k < 4; k++) if (k !== i) pay(S, k, v / 3, 'gift'); }],   // 夜の行列：持ち金の35%を、ほかの3人にばらまく
+    swallow: [3, () => mine.length >= 3, () => { const l = some(mine, Math.min(12, Math.max(2, Math.ceil(mine.length * 0.08)))), v = l.reduce((a, x) => a + value(S, x.id), 0); for (const x of l) { S.owner[x.id] = -1; S.lv[x.id] = 0; } ev('swallow', { ids: l.map(x => x.id), v }); }],   // まるのみ：物件がいくつか、だれの物でもなくなる
+    cards: [2, () => p.cards.length >= 2, () => { const l = []; for (let n = Math.ceil(p.cards.length * 0.6); n > 0; n--) l.push(p.cards.splice(ri(S, 0, p.cards.length - 1), 1)[0]); ev('cards', { cards: l }); }],
+    wheel: [2, () => new Set(S.seats.map(q => q.at)).size > 1, () => { const at = S.seats.map(q => q.at), n = ri(S, 1, 3); S.seats.forEach((q, k) => { q.at = at[(k + n) % 4]; }); ev('wheel', { from: at, to: S.seats.map(q => q.at) }); }],   // 回転木馬：4人のいる場所が、ぐるっと入れかわる
+    steps: [2, () => true, () => { const dd = dist(S, p.at), l = some(nodes.filter(n => 'brcqg'.includes(n.type) && dd[n.id] >= 1 && dd[n.id] <= 8 && !S.traps[n.id]), 10); for (const n of l) S.traps[n.id] = 3; const v = round(ri(S, 8, 16) * 100 * y * half); ev('steps', { ids: l.map(n => n.id), v }); pay(S, i, -v, 'prank'); }],   // 足ぶみ：まわりが影マスだらけ
+    leap: [2, () => d[p.at] < 40, () => { const l = stations.filter(s => s.id !== p.at).sort((a, b) => d[b.id] - d[a.id] || a.id - b.id).slice(0, 14), to = pickR(S, l).id; ev('leap', { to }); hop(S, i, to); }],   // 大ジャンプ：目的地からいちばん遠いあたりへ
+    quake: [2, () => mine.filter(x => S.lv[x.id] > 0).length >= 2, () => { const u = mine.filter(x => S.lv[x.id] > 0), l = some(u, Math.max(2, Math.ceil(u.length * 0.3))); for (const x of l) S.lv[x.id]--; ev('quake', { ids: l.map(x => x.id) }); }],   // 地ひびき：増築が1だんずつ下がる
+  };
+  if (nodes[p.at].dream && rand(S) < 0.4) ev('magic');   // 夢の国では、魔法の光にじゃまされる（回数は へる）
+  else if (!guard(S, i)) {
+    p.stat.prank++; const l = Object.keys(ACT).filter(k => !S.gdone.includes(k) && ACT[k][1]()), sum = l.reduce((a, k) => a + ACT[k][0], 0); let r = ri(S, 1, sum), k = l[0]; for (const x of l) { r -= ACT[x][0]; if (r <= 0) { k = x; break; } }
+    const at = p.at; S.gdone.push(k); ACT[k][2]();
+    const near = dist(S, at), ch = []; if (k !== 'wheel') for (let q = 0; q < 4; q++) if (q !== i && near[S.seats[q].at] <= 2) ch.push([q, -round(600 * y * (S.seats[q].char === 6 ? 0.5 : 1))]);   // 2マス以内にいる人は、まきぞえ
+    if (ch.length) { S.out.push({ e: 'giantNear', s: i, ch }); for (const [q, v] of ch) pay(S, q, v, 'prank'); }
+  } else S.out.push({ e: 'giantStop', s: i, left: S.giant });
+  if (!S.giant) S.out.push({ e: 'giantOff', s: i, k: 'tired' });
+}
 function prank(S) {                                  // ついている人の番の終わりに、いたずら
-  const i = S.turn, p = S.seats[i]; if (S.tanuki !== i) return;
+  const i = S.turn, p = S.seats[i]; if (S.tanuki !== i) return; if (S.giant) { rampage(S); return; }
   S.tanAge++; const ev = (k, o) => S.out.push(Object.assign({ e: 'prank', s: i, k }, o)), half = p.char === 6 ? 0.5 : 1;
   if (nodes[p.at].dream && rand(S) < 0.5) { ev('magic'); return; }   // 夢の国では、魔法の光にじゃまされる
   const big = S.tanAge >= 4 && rand(S) < 0.5, r = rand(S);
   if (r < 0.1 && !big) { const v = amt(S, 3, 10); ev('gift', { v }); pay(S, i, v, 'gift'); return; }
+  if (big && giants(S)) { S.giant = GIANT_N; S.gdone = []; S.tanAge = 0; S.out.push({ e: 'giantOn', s: i, n: GIANT_N }); return; }   // 巨大化。大あばれは、次の番から
   if (guard(S, i)) return;
   p.stat.prank++;
   const mine = props.filter(x => S.owner[x.id] === i), d = dist(S, S.dest);
@@ -445,7 +475,7 @@ function fairyGift(S) {                              // ついている人の番
 }
 function endTurn(S) {
   const i = S.turn, p = S.seats[i];
-  prank(S); fairyGift(S); if (p.shield > 0) p.shield--;
+  prank(S); if (giants(S) && S.tanuki === i && !S.giant && S.tanAge === 3) S.out.push({ e: 'omen', s: i }); fairyGift(S); if (p.shield > 0) p.shield--;
   p.used = false; S.opts = null; S.dice = null; S.fly = null; S.ask = null; S.phase = 'turn';
   if (p.again) { p.again = false; S.out.push({ e: 'again', s: i }); return; }
   advance(S);
@@ -679,8 +709,9 @@ function think(S, i) {
       else if (n.type === 'a') { const a = lv > 0 && p.money >= fare(S, 'air') * 3 ? flyTo(S, o.to).slice().sort((x, y) => d[x] - d[y])[0] : null; if (a != null && d[o.to] - d[a] >= 20) v = -(d[a] + 9) * 100; }   // 空港のマス：とても遠い時だけ、飛んだ先から歩くつもりで点をつける（止まる番と飛ぶ番で、9マスぶんの回り道）
       else if (n.type === 'v') v += lv > 0 && p.cards.length < 4 && p.money > 12000 ? 130 : 10;   // カード売り場のマス：手持ちが少なくて、お金がある時に寄る
       else if (lv > 0) { const free = n.props.filter(x => S.owner[x] === -1 && props[x].price <= p.money); v += lv > 1 ? Math.min(330, free.reduce((a, x) => a + props[x].price * props[x].rate / 3000, 0) + (free.length && free.length === n.props.length && free.reduce((a, x) => a + props[x].price, 0) <= p.money ? 150 : 0)) : Math.min(120, free.length * 40); if (n.shop && !airSq(S)) v += 30; if (!p.stamps[o.to]) v += 40; if (S.fest && S.fest.node === o.to && !S.fest.got[i]) v += 250; }
-      if (S.tanuki === i && o.path.slice(1).some(x => S.seats.some((q, k) => k !== i && q.at === x))) v += 260;
-      else if (lv > 1 && S.tanuki >= 0 && S.tanuki !== i && dist(S, S.seats[S.tanuki].at)[o.to] <= 3) v -= 80;
+      if (S.tanuki === i && o.path.slice(1).some(x => S.seats.some((q, k) => k !== i && q.at === x))) v += S.giant ? 700 : 260;
+      else if (lv > 1 && S.tanuki >= 0 && S.tanuki !== i && dist(S, S.seats[S.tanuki].at)[o.to] <= (S.giant ? 6 : 3)) v -= S.giant ? 260 : 80;
+      if (touches(S, i, o.to, o.path) && !p.shield && S.fairy !== i) v -= S.giant ? 800 : 320;   // 大王がついてくる道は、なるべくさける
       return v + luck(S, 'm' + o.to) * (lv === 0 ? 1000 : lv === 1 ? 240 : 10);
     };
     let best = null, bv = -1e18; for (const o of S.opts) { const v = score(o); if (v > bv) { bv = v; best = o; } }
@@ -717,5 +748,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, routed, flyTo, ways, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, routed, flyTo, ways, giants, touches, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);
