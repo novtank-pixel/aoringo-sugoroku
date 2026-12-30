@@ -87,7 +87,12 @@ function start(seed, people, cfg) {
   S.out.push({ e: 'begin' }, destEv(S, null, 0), { e: 'month', m: 4, year: 1 }); yearGift(S);
   return S;
 }
-const bonusOf = (S, d) => round((2000 + 250 * Math.min(d, 30)) * yf(S) * (sprint(S) ? 2 : 1));
+// 目的地の賞金は、物価に合わせて上がる（決まり37から）。物価＝4人の物件の収益の平均。年のはじめに1回だけ計算して、その年はずっと同じ（S.infl＝1年目の何倍か）
+// 前の決まりは、1年に0.5倍ずつだけ。物件の収益は10年で50倍以上になるので、賞金がおいていかれていた
+const PRIZEX = 37, PRICE0 = 7500, PRICEK = 0.75, trim = v => v >= 10000 ? Math.round(v / 100) * 100 : round(v);
+const prizeUp = S => S.cfg.v >= PRIZEX && S.infl ? S.infl : yf(S);
+const setInfl = S => { const a = [0, 1, 2, 3].reduce((x, i) => x + income(S, i), 0) / 4; S.infl = Math.max(yf(S), Math.round((1 + PRICEK * a / PRICE0) * 10) / 10); };
+const bonusOf = (S, d) => S.cfg.v >= PRIZEX ? trim((2000 + 250 * Math.min(d, 30)) * prizeUp(S) * (sprint(S) ? 2 : 1)) : round((2000 + 250 * Math.min(d, 30)) * yf(S) * (sprint(S) ? 2 : 1));
 // 決まりの版が25からの旅では、目的地を日本全国まんべんなく選ぶ（その前の版で始めた旅は、前の選び方のまま）
 //   ① 「いまの駅から何マス以内」の条件はなし。全国の駅ぜんぶが候補（だれかが今いる駅だけは外す）  ② いちど目的地になった駅は、ほとんど選ばない  ③ 地域ごとに、駅の数に見合った回数になるよう、まだ少ない地域を選びやすくする
 // どの端末でも同じ駅になるように、くじの重みは整数だけで計算する（AREA_W＝地域の「足りなさ」を半分きざみで -3〜+3 にした時の重み）
@@ -627,7 +632,7 @@ function closing(S) {
 }
 function afterSettle(S) {
   if (S.year >= S.cfg.years) { S.phase = 'over'; S.out.push({ e: 'over' }); return; }
-  S.year++; S.mi = 0; S.phase = 'turn'; S.turn = 0; S.bonus = bonusOf(S, dist(S, S.seats[0].at)[S.dest]); S.out.push({ e: 'month', m: 4, year: S.year }); if (comeback(S) && S.year === S.cfg.years) lastYear(S); yearGift(S);
+  S.year++; S.mi = 0; S.phase = 'turn'; S.turn = 0; const up0 = prizeUp(Object.assign({}, S, { year: S.year - 1 })); if (S.cfg.v >= PRIZEX) setInfl(S); S.bonus = bonusOf(S, dist(S, S.seats[0].at)[S.dest]); S.out.push(S.cfg.v >= PRIZEX ? { e: 'month', m: 4, year: S.year, up: Math.round(S.infl / up0 * 10) / 10, v: S.bonus } : { e: 'month', m: 4, year: S.year }); if (comeback(S) && S.year === S.cfg.years) lastYear(S); yearGift(S);
   const p = S.seats[0]; if (p.rest) { p.rest--; S.out.push({ e: 'rest', s: 0 }); advance(S); }
 }
 
@@ -762,6 +767,7 @@ function upgrade(S, v) {
   if (was < AIRX && v >= AIRX && S.phase === 'move' && (S.fly === 'air' || S.fly === 'sky')) { const at = S.seats[S.turn].at; S.opts = M.ports.filter(a => a !== at).map(to => ({ to, path: [at, to] })); }
   if (was < ROUTEX && v >= ROUTEX && S.phase === 'move' && S.fly === 'air') { const at = S.seats[S.turn].at; if (nodes[at].type === 'a') S.opts = M.routes[at].map(to => ({ to, path: [at, to] })); }   // 版30へ上がった時、空港から飛ぶ先を選んでいるとちゅうなら、路線のある空港で出し直す   // 飛行機の行き先を選んでいるとちゅうなら、行き先を空港のマスで出し直す
     // 新幹線に乗って行き先を選んでいるとちゅうなら、行き先を新しい決まりで出し直す
+  if (was < PRIZEX && v >= PRIZEX && S.year > 1) setInfl(S);   // 年のとちゅうで上がった旅は、次に決まる目的地から、新しい賞金になる
   if (was < OWNX && v >= OWNX) S.traps = {};          // 前の決まりでしかけられた影マスは、きれいにする
   S.seats.forEach((p, i) => { for (let k = p.cards.length - 1; k >= 0; k--) { const c = p.cards[k]; if (live(S, c)) continue; const gain = cardSell(c); p.cards.splice(k, 1); p.money += gain; S.out.push({ e: 'gone', s: i, card: c, gain }); } });
   return true;
