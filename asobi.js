@@ -11,7 +11,7 @@ const row = (X, ...l) => { const r = X.el('div', 'row'); r.append(...l); X.B.app
 const SYM = ['apple', 'coin', 'gift', 'note', 'moon', 'train'], ROLL = [[0, 1, 2, 3, 4, 5], [3, 0, 5, 1, 4, 2], [2, 5, 0, 4, 1, 3]];
 function slot(X) {
   const t0 = X.now(), V = [5.2, 6.4, 7.6], at = [null, null, null], h = low() ? 96 : 130, w = 300, cw = 92, ch = h * 0.62; let n = 0, over = false;
-  X.head(X.B, 'そろえて！ 名物スロット', `「とめる！」で、左から1つずつ止まります。\n3つそろえば 賞金 ${X.fmt(X.a.base * 1.25)}・2つなら ${X.fmt(X.a.base * 0.35)}`);
+  X.head(X.B, 'そろえて！ 名物スロット', `「とめる！」で、左から1つずつ止まります。\n3つそろえば 賞金 ${X.fmt(X.a.base * 1.25)}\n2つなら ${X.fmt(X.a.base * 0.35)}`);
   const pos = i => at[i] ? at[i].p + (at[i].to - at[i].p) * clamp((X.now() - at[i].t) / 160, 0, 1) : (X.now() - t0) / 1000 * V[i] + i * 1.7, sym = i => ROLL[i][((Math.round(at[i].to) % 6) + 6) % 6];
   const msg = X.el('p', 'c pot', 'タイミングを ねらって…'), b = X.btn('main', 'とめる！', () => hit());
   function hit() { if (over || n > 2) return; const p = pos(n); at[n] = { p, to: Math.ceil(p - 0.25), t: X.now() }; n++; X.snd.stop(); if (n < 3) { if (n === 2 && sym(0) === sym(1)) { msg.textContent = 'リーチ！！'; X.snd.reach(); } return; }

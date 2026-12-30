@@ -91,6 +91,8 @@ function start(seed, people, cfg) {
 // 前の決まりは、1年に0.5倍ずつだけ。物件の収益は10年で50倍以上になるので、賞金がおいていかれていた
 const PRIZEX = 37, PRICE0 = 7500, PRICEK = 0.75, trim = v => v >= 10000 ? Math.round(v / 100) * 100 : round(v);
 const prizeUp = S => S.cfg.v >= PRIZEX && S.infl ? S.infl : yf(S);
+// 青マス・赤マスと、ミニゲーム・対戦の賞金も、同じ物価に合わせる（決まり38から）。大王のいたずらや災害などの出ていくお金は、前のまま
+const PAYX = 38, payUp = S => S.cfg.v >= PAYX ? prizeUp(S) : yf(S), prize = (S, v) => S.cfg.v >= PAYX ? trim(v * payUp(S)) : round(v * yf(S));
 const setInfl = S => { const a = [0, 1, 2, 3].reduce((x, i) => x + income(S, i), 0) / 4; S.infl = Math.max(yf(S), Math.round((1 + PRICEK * a / PRICE0) * 10) / 10); };
 const bonusOf = (S, d) => S.cfg.v >= PRIZEX ? trim((2000 + 250 * Math.min(d, 30)) * prizeUp(S) * (sprint(S) ? 2 : 1)) : round((2000 + 250 * Math.min(d, 30)) * yf(S) * (sprint(S) ? 2 : 1));
 // 決まりの版が25からの旅では、目的地を日本全国まんべんなく選ぶ（その前の版で始めた旅は、前の選び方のまま）
@@ -303,8 +305,8 @@ function arrive(S, at, path) {
   if (n.type === 's' || n.type === 'v') { S.phase = 'shop'; S.out.push({ e: 'shop', s: i, node: at }); return; }   // 駅＝物件の買い物。カード売り場のマス＝カードの買い物
   if (S.traps[at]) {                                 // 影マス：1回ふむと消える
     delete S.traps[at]; S.out.push({ e: 'trapHit', s: i, node: at }); if (!guard(S, i)) pay(S, i, -round(ri(S, 6, 16) * 100 * yf(S) * (p.char === 6 ? 0.5 : 1)), 'prank');
-  } else if (n.type === 'b') { const v = round(ri(S, 3, 12) * 100 * BLUE[month(S)] * yf(S) * (S.eco > 0 ? 1.5 : 1) * (p.char === 1 ? 2 : 1)); p.stat.blue++; S.out.push({ e: 'blue', s: i }); pay(S, i, v, 'blue'); }
-  else if (n.type === 'r') { if (!guard(S, i)) { const v = round(ri(S, 2, 8) * 100 * RED[month(S)] * yf(S) * (S.eco < 0 ? 1.5 : 1) * (p.char === 5 ? 0.25 : 1)); p.stat.red++; S.out.push({ e: 'red', s: i }); pay(S, i, -v, 'red'); } }
+  } else if (n.type === 'b') { const v = round(ri(S, 3, 12) * 100 * BLUE[month(S)] * payUp(S) * (S.eco > 0 ? 1.5 : 1) * (p.char === 1 ? 2 : 1)); p.stat.blue++; S.out.push({ e: 'blue', s: i }); pay(S, i, v, 'blue'); }
+  else if (n.type === 'r') { if (!guard(S, i)) { const v = round(ri(S, 2, 8) * 100 * RED[month(S)] * payUp(S) * (S.eco < 0 ? 1.5 : 1) * (p.char === 5 ? 0.25 : 1)); p.stat.red++; S.out.push({ e: 'red', s: i }); pay(S, i, -v, 'red'); } }
   else if (n.type === 'c') gain(S, i, drawCard(S));
   else if (n.type === 'q') { if (mystery(S, i, n)) return; }
   else if (n.type === 'g') { minigame(S, i); return; }
@@ -313,7 +315,7 @@ function arrive(S, at, path) {
 }
 
 // ---------- ふしぎマス ----------  起きたら true を返すと、えらぶ場面で止まる
-const amt = (S, a, b) => round(ri(S, a, b) * 100 * yf(S)), npc = (S, i, l) => pickR(S, l.filter(c => c !== S.seats[i].char));
+const amtUp = (S, a, b) => round(ri(S, a, b) * 100 * payUp(S)), amt = (S, a, b) => round(ri(S, a, b) * 100 * yf(S)), npc = (S, i, l) => pickR(S, l.filter(c => c !== S.seats[i].char));
 function ask(S, i, kind, o) { S.ask = Object.assign({ kind, s: i }, o); S.phase = 'pick'; S.out.push({ e: 'ask', s: i, kind }); return true; }
 const TOWN = [
   [8, (S, i) => { note(S, i, '落とし物をとどけた', '持ち主から、お礼をもらいました。', { tone: 'good' }); pay(S, i, amt(S, 5, 15), 'gift'); }],
@@ -395,14 +397,14 @@ function minigame(S, i) {
     const can = versus(S, i), k = pickW(S, PLAY.filter(q => !VS.includes(q[1]) || can.includes(q[1])))[1]; S.out.push({ e: 'game', s: i, k, who: VS.includes(k) ? people(S) : null });
     if (VS.includes(k)) startDuel(S, i, k, 0);
     else if (k === 'chest') ask(S, i, 'chest');
-    else if (k === 'quiz') { quizNext(S, S.ask = { kind: 'quiz', s: i, n: 0, ok: 0, used: [], base: round(9000 * yf(S)) }); S.phase = 'pick'; S.out.push({ e: 'ask', s: i, kind: 'quiz' }); }
-    else { S.ask = { kind: k, s: i, base: round(8000 * yf(S)) }; S.phase = 'game'; S.out.push({ e: 'ask', s: i, kind: k }); }
+    else if (k === 'quiz') { quizNext(S, S.ask = { kind: 'quiz', s: i, n: 0, ok: 0, used: [], base: prize(S, 9000) }); S.phase = 'pick'; S.out.push({ e: 'ask', s: i, kind: 'quiz' }); }
+    else { S.ask = { kind: k, s: i, base: prize(S, 8000) }; S.phase = 'game'; S.out.push({ e: 'ask', s: i, kind: k }); }
     return;
   }
   const k = pickR(S, ['chest', 'hl', 'stop']); S.out.push({ e: 'game', s: i, k });
   if (k === 'chest') ask(S, i, 'chest');
   else if (k === 'hl') ask(S, i, 'hl', { cur: ri(S, 2, 12), pot: round(1000 * yf(S)), n: 0 });
-  else { S.ask = { kind: 'stop', s: i, base: round(8000 * yf(S)) }; S.phase = 'game'; S.out.push({ e: 'ask', s: i, kind: 'stop' }); }
+  else { S.ask = { kind: 'stop', s: i, base: prize(S, 8000) }; S.phase = 'game'; S.out.push({ e: 'ask', s: i, kind: 'stop' }); }
 }
 const PLAY = [[3, 'chest'], [3, 'stop'], [12, 'quiz'], [4, 'slot'], [4, 'memo'], [4, 'num'], [4, 'near'], [4, 'dup'], [4, 'bomb'], [6, 'fast'], [4, 'train']], VS = ['num', 'near', 'dup', 'bomb', 'fast', 'train'], TURN = ['num', 'bomb'];   // TURN＝かわりばんこの対戦
 // 点で賞金が決まる遊び：[この点から, 賞金の割合]
@@ -470,7 +472,7 @@ function duel(S, i, x) {
 }
 function duelEnd(S, win) {
   const a = S.ask, as = [0, 1, 2, 3].map(i => assets(S, i)), rk = rank(S), top = Math.max(...as), hit = (a.kind === 'near' && a.picks[win[0]] === a.x) || (a.kind === 'train' && Math.abs(a.picks[win[0]] - 1000) <= 5);   // ぴったり賞（停車は 50cmまで）
-  const v = win.map(i => a.fin ? Math.max(round(8000 * yf(S)), round((top - as[i]) * [0, 0.5, 0.6, 0.7][rk.indexOf(i)])) : round(8000 * yf(S) * (i === a.s ? 1.5 : 1) * (hit ? 1.5 : 1) / win.length));
+  const v = win.map(i => a.fin ? Math.max(prize(S, 8000), round((top - as[i]) * [0, 0.5, 0.6, 0.7][rk.indexOf(i)])) : round(8000 * payUp(S) * (i === a.s ? 1.5 : 1) * (hit ? 1.5 : 1) / win.length));
   S.out.push({ e: 'duel', who: a.who, k: a.kind, fin: a.fin, picks: a.picks.slice(), x: a.x, st: a.kind === 'fast' ? QUIZ[a.q].st : -1, win, v, hit, by: a.s }); win.forEach((i, k) => { S.seats[i].stat.game++; pay(S, i, v[k], 'gift'); });
   if (!a.fin) { endTurn(S); return; }
   S.ask = null; S.phase = 'turn'; const p = S.seats[S.turn]; if (p.rest) { p.rest--; S.out.push({ e: 'rest', s: S.turn }); advance(S); }
@@ -493,7 +495,7 @@ function answer(S, x) {                              // えらぶ場面の答え
   if (a.kind === 'chest') {
     if (x > 2) return false; S.q++; const all = ['gold', 'card', 'imp']; for (let k = 2; k > 0; k--) { const j = ri(S, 0, k); [all[k], all[j]] = [all[j], all[k]]; }
     S.out.push({ e: 'chest', s: i, pick: x, all });
-    if (all[x] === 'gold') { p.stat.game++; pay(S, i, amt(S, 40, 80), 'gift'); } else if (all[x] === 'card') { p.stat.game++; gain(S, i, drawCard(S)); pay(S, i, amt(S, 5, 10), 'gift'); } else if (!guard(S, i)) pay(S, i, -amt(S, 6, 12), 'red');
+    if (all[x] === 'gold') { p.stat.game++; pay(S, i, amtUp(S, 40, 80), 'gift'); } else if (all[x] === 'card') { p.stat.game++; gain(S, i, drawCard(S)); pay(S, i, amtUp(S, 5, 10), 'gift'); } else if (!guard(S, i)) pay(S, i, -amtUp(S, 6, 12), 'red');
     endTurn(S); return true;
   }
   if (a.kind === 'hl') {
