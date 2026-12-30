@@ -96,7 +96,7 @@ const ART = {
   gift(g, t) { const b = Math.abs(Math.sin(t * 4)) * 4; g.fillStyle = '#ff5f8d'; rr(g, -28, -8 - b, 56, 40, 5); g.fill(); g.fillStyle = '#ff8fb1'; rr(g, -32, -20 - b, 64, 14, 4); g.fill(); g.fillStyle = '#ffe27a'; g.fillRect(-5, -20 - b, 10, 52); oval(g, -11, -26 - b, 11, 6, 0.4); oval(g, 11, -26 - b, 11, 6, -0.4); },
   moon(g, t) { glow(g, '#fff3b0', 0, 0, 56, 0.5); g.fillStyle = '#ffe9a8'; circ(g, 0, 0, 30); g.fillStyle = '#fffdf5'; g.globalCompositeOperation = 'destination-out'; circ(g, 13, -9, 25); g.globalCompositeOperation = 'source-over'; g.fillStyle = '#fff'; for (let i = 0; i < 4; i++) star(g, 26 + rnd(i) * 22 - 6, -30 + i * 17, 3 + rnd(i + 5) * 3, t + i); },
 };
-function art(g, kind, x, y, z, t) { const f = ART[kind]; if (!f) return; g.save(); g.translate(x, y); g.scale(z, z); f(g, t); g.restore(); }
+function art(g, kind, x, y, z, t) { if (kind.startsWith('big-')) { window.AOYUME.art(g, kind.slice(4), x, y + 50 * z, z * 0.82, t, 1); return; } const f = ART[kind]; if (!f) return; g.save(); g.translate(x, y); g.scale(z, z); f(g, t); g.restore(); }
 // たからばこ：open＝開いた度合い（0〜1）、what＝中身（gold / card / imp）
 function chest(g, x, y, z, open, what, t) {
   g.save(); g.translate(x, y); g.scale(z, z);
@@ -528,7 +528,7 @@ function map(g, cam, W, H, S, v, t) {
   land(g, t, se); if (vis({ x: M.dreamAt[0], y: M.dreamAt[1] }) || cam.z < 0.5) dreamLand(g, t);
   { const il = M.nodes[M.isle]; if (vis(il)) isleLand(g, il.x, il.y, t); }
   if (M.fuji && vis({ x: M.fuji[0], y: M.fuji[1] - 60 })) fujiBig(g, M.fuji[0], M.fuji[1], t);
-  PORTS = !S || window.TETSU.airSq(S); marks(g, t, vis); rail(g, t, PORTS, !S || window.TETSU.ways(S), cam.z); FINE = !S || window.TETSU.ways(S);
+  PORTS = !S || window.TETSU.airSq(S); marks(g, t, vis); window.AOYUME.marks(g, S, t, vis); rail(g, t, PORTS, !S || window.TETSU.ways(S), cam.z); FINE = !S || window.TETSU.ways(S);
   const traps = S ? S.traps : null;
   for (const n of M.nodes) if (n.type !== 's' && vis(n)) { if (n.type !== 'a' && n.type !== 'v') square(g, n, t, traps && traps[n.id]); else if (PORTS) (n.type === 'a' ? port : mart)(g, n, t); }
   if (v.path && v.path.length > 1) { g.strokeStyle = v.optKind === 'shin' ? '#8ff0ff' : '#fff36a'; g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round'; g.setLineDash([2, 13]); g.lineDashOffset = -t * 40; g.beginPath(); v.path.forEach((id, i) => { const n = M.nodes[id]; i ? g.lineTo(n.x, n.y) : g.moveTo(n.x, n.y); }); g.stroke(); g.setLineDash([]); g.lineDashOffset = 0; }

@@ -91,8 +91,9 @@ function start(seed, people, cfg) {
 // 前の決まりは、1年に0.5倍ずつだけ。物件の収益は10年で50倍以上になるので、賞金がおいていかれていた
 const PRIZEX = 37, PRICE0 = 7500, PRICEK = 0.75, trim = v => v >= 10000 ? Math.round(v / 100) * 100 : round(v);
 const prizeUp = S => S.cfg.v >= PRIZEX && S.infl ? S.infl : yf(S);
-// 青マス・赤マスと、ミニゲーム・対戦の賞金も、同じ物価に合わせる（決まり38から）。大王のいたずらや災害などの出ていくお金は、前のまま
+// 青マス・赤マスと、ミニゲーム・対戦の賞金も、同じ物価に合わせる（決まり38から）。大王のいたずらと災害は、決まり39から
 const PAYX = 38, payUp = S => S.cfg.v >= PAYX ? prizeUp(S) : yf(S), prize = (S, v) => S.cfg.v >= PAYX ? trim(v * payUp(S)) : round(v * yf(S));
+const HURTX = 39, hurtUp = S => S.cfg.v >= HURTX ? prizeUp(S) : yf(S);   // 影の大王・ちび大王・影マス・自然災害の金額（大王がくれる小銭も）
 const setInfl = S => { const a = [0, 1, 2, 3].reduce((x, i) => x + income(S, i), 0) / 4; S.infl = Math.max(yf(S), Math.round((1 + PRICEK * a / PRICE0) * 10) / 10); };
 const bonusOf = (S, d) => S.cfg.v >= PRIZEX ? trim((2000 + 250 * Math.min(d, 30)) * prizeUp(S) * (sprint(S) ? 2 : 1)) : round((2000 + 250 * Math.min(d, 30)) * yf(S) * (sprint(S) ? 2 : 1));
 // 決まりの版が25からの旅では、目的地を日本全国まんべんなく選ぶ（その前の版で始めた旅は、前の選び方のまま）
@@ -122,19 +123,43 @@ function nextDest(S, from) {
   } else { const bag = []; for (const s of list) { const w = s.fukui || s.dream ? 2 : 1; for (let i = 0; i < w; i++) bag.push(s.id); } id = pickR(S, bag); }
   log.push(id); S.bonus = bonusOf(S, d0[id]); return id;
 }
-function yearGift(S) { S.seats.forEach((p, i) => { if (p.char === 3) { S.out.push({ e: 'note', s: i, title: 'ひろぱのギターリフ', text: '新しい年のはじまりに、二倍汽笛がとどきました。', who: 3, tone: 'good' }); gain(S, i, CI.two); } }); }
+function yearGift(S) { S.seats.forEach((p, i) => { if (p.char === 3) { S.out.push({ e: 'note', s: i, title: 'ひろぱのギターリフ', text: '新しい年のはじまりに、二倍汽笛がとどきました。', who: 3, tone: 'good' }); gain(S, i, CI.two); } if (bigHas(S, i, 'loop')) { S.out.push({ e: 'note', s: i, title: '全国リニア環状線', text: '持ち主に、三倍汽笛と特大汽笛がとどきました。', tone: 'good' }); gain(S, i, CI.three); gain(S, i, CI.five); } }); }
 
 // ---------- お金と物件 ----------
-const lvMul = l => 1 + l * 0.5, value = (S, id) => Math.floor(props[id].price * lvMul(S.lv[id]));
-const worth = (S, i) => props.reduce((a, p) => S.owner[p.id] === i ? a + value(S, p.id) : a, 0), assets = (S, i) => S.seats[i].money + worth(S, i);
+// 増築：★1・★2は値段の半分ずつ。その上の ★3「全国チェーン」（値段の1倍）・★4「世界ブランド」（値段の2倍）は、決まり39から。
+//   はらった分だけ物件の価値が上がるので、総資産はへらない。収益の上がり方は、上の段ほどゆるやか。★3からは、災害や大王で段が下がらない（まるのみ・売られるのは、今までどおり）
+const LVX = 39, LV_COST = [0.5, 0.5, 1, 2], LV_VAL = [1, 1.5, 2, 3, 5], lvMax = S => S.cfg.v >= LVX ? 4 : 2, frail = (S, id) => S.lv[id] > 0 && S.lv[id] < 3;
+const lvMul = l => 1 + l * 0.5, value = (S, id) => Math.floor(props[id].price * LV_VAL[S.lv[id]]);
+// ---------- 夢の大事業 ----------（決まり39から。10年より長い旅の、8年目から）
+//   4月に、つぎの大事業がはじまる（前のが完成していなければ、つづきから）。自分の番のさいころの前に、好きな額を出資できる。出したお金は「出資金」として、総資産に入ったまま
+//   完成すると、いちばん多く出した人が「持ち主」になって、特典がつく（旅のさいごまで）。出した人みんなに、1割のお祝い金と、毎年の決算で配当（出資金の5%）
+const BIGX = 39, BIGY = 8, BIGYEARS = 10, BIGRATE = 0.05, BIGK = 60000, BIGUP = 0.25;
+const BIG = [
+  { key: 'loop', name: '全国リニア環状線', st: M.byName['名古屋'], perk: '毎年4月に、三倍汽笛と特大汽笛がとどく' }, { key: 'park', name: '海の上の遊園地', st: M.byName['大阪'], perk: '青マスでもらえるお金が2倍' },
+  { key: 'lab', name: '影の大王ごきげん研究所', st: M.byName['福井'], perk: '大王のいたずらと災害の出費が半分' }, { key: 'sky', name: '天空の水族館', st: M.byName['那覇'], perk: '自分の物件の収益が1割ふえる' },
+  { key: 'city', name: '海底都市', st: M.byName['石垣島'], perk: '赤マスの出費がなくなる' }, { key: 'lift', name: '宇宙エレベーター', st: M.byName['屋久島'], perk: '目的地の賞金が1.3倍' },
+  { key: 'moon', name: '月のりんご駅', st: M.byName['札幌'], perk: '大事業の配当がぜんぶ2倍' },
+];
+const bigSum = b => b.put[0] + b.put[1] + b.put[2] + b.put[3], bigOn = S => { const b = S.big && S.big[S.big.length - 1]; return b && b.own < 0 ? b : null; }, bigHas = (S, i, key) => !!S.big && S.big.some(b => b.own === i && BIG[b.k].key === key), stake = (S, i) => S.big ? S.big.reduce((a, b) => a + b.put[i], 0) : 0;
+const bigDiv = (S, i) => S.big ? Math.floor(S.big.reduce((a, b) => a + (b.own >= 0 ? b.put[i] : 0), 0) * BIGRATE * (bigHas(S, i, 'moon') ? 2 : 1)) : 0, bigMin = b => Math.min(b.cost - bigSum(b), Math.max(10, Math.ceil(b.cost / 1000)));
+function bigStart(S) {
+  if (S.cfg.v < BIGX || S.cfg.years < BIGYEARS || S.year < BIGY || S.year >= S.cfg.years || bigOn(S)) return; const l = S.big || (S.big = []), left = BIG.map((b, k) => k).filter(k => l.every(b => b.k !== k)); if (!left.length) return;
+  const k = left.length > 1 ? pickR(S, left.filter(k => BIG[k].key !== 'moon')) : left[0], cost = Math.max(100000, Math.round(BIGK * (1 + BIGUP * l.length) * prizeUp(S) / 100000) * 100000); l.push({ k, cost, put: [0, 0, 0, 0], y: S.year, own: -1 }); S.out.push({ e: 'bigNew', k, cost });
+}
+function bigPut(S, i, x) {
+  const b = bigOn(S), p = S.seats[i]; if (!b || !Number.isInteger(x) || x < bigMin(b) || x > p.money || x > b.cost - bigSum(b)) return false;
+  p.money -= x; b.put[i] += x; p.bput = S.year * 12 + S.mi; S.out.push({ e: 'bigPut', s: i, k: b.k, v: x, left: b.cost - bigSum(b) }); if (bigSum(b) < b.cost) return true;
+  const mx = Math.max(...b.put); b.own = b.put[i] === mx ? i : b.put.indexOf(mx); b.yd = S.year; S.out.push({ e: 'bigDone', s: b.own, k: b.k, cost: b.cost, put: b.put.slice() }); b.put.forEach((v, q) => { if (v) pay(S, q, Math.floor(v / 10), 'big'); }); return true;
+}
+const worth = (S, i) => props.reduce((a, p) => S.owner[p.id] === i ? a + value(S, p.id) : a, 0), assets = (S, i) => S.seats[i].money + worth(S, i) + stake(S, i);
 const mono = (S, st) => { if (!stations[st]) return -1; const l = stations[st].props, o = S.owner[l[0]]; return o >= 0 && l.every(p => S.owner[p] === o) ? o : -1; };
 // 物件1つの年の収益：増築で1.5倍・2倍、独占で2倍、自分のキャラの名前がついた物件は2倍、特技でさらに1.5倍
-function yieldOf(S, i, p) { let v = p.price * p.rate / 100 * lvMul(S.lv[p.id]); if (mono(S, p.st) === i) v *= 2; const c = S.seats[i].char; if (p.who === c) v *= 2; if ((c === 0 && p.cat === 'm') || (c === 6 && p.cat === 'h')) v *= 1.5; return Math.floor(v); }
+function yieldOf(S, i, p) { let v = p.price * p.rate / 100 * lvMul(S.lv[p.id]); if (mono(S, p.st) === i) v *= 2; const c = S.seats[i].char; if (p.who === c) v *= 2; if ((c === 0 && p.cat === 'm') || (c === 6 && p.cat === 'h')) v *= 1.5; if (S.big && bigHas(S, i, 'sky')) v *= 1.1; return Math.floor(v); }
 const income = (S, i) => props.reduce((a, p) => S.owner[p.id] === i ? a + yieldOf(S, i, p) : a, 0);
 const rank = S => [0, 1, 2, 3].sort((a, b) => assets(S, b) - assets(S, a) || S.seats[b].money - S.seats[a].money || a - b);
 const count = (S, i, cat) => props.reduce((a, p) => a + (S.owner[p.id] === i && (!cat || p.cat === cat) ? 1 : 0), 0);
 function price(S, i, id) { const p = S.seats[i], b = props[id].price; if (p.free && b <= 100000) return 0; return Math.floor(b * (S.eco < 0 ? 0.8 : 1) * (p.half ? 0.5 : 1)); }
-const upCost = (S, i, id) => S.seats[i].reform ? 0 : Math.floor(props[id].price * 0.5 * (S.eco < 0 ? 0.8 : 1));
+const upCost = (S, i, id) => S.seats[i].reform && S.lv[id] < 2 ? 0 : Math.floor(props[id].price * LV_COST[S.lv[id]] * (S.eco < 0 ? 0.8 : 1));   // リフォーム券は、★2まで
 const cardPrice = (S, i, c) => Math.floor(CARDS[c].price * (S.seats[i].char === 2 ? 0.5 : 1));
 const cardSell = c => CARDS[c] ? Math.floor(CARDS[c].price * 0.5) : 0;   // カード売り場で売る時の値段＝もとの値段の半額（0＝店に並ばないカードで、売れない）
 const fare = (S, k) => round((k === 'air' ? 1500 : 500) * yf(S));
@@ -281,7 +306,7 @@ function useCard(S, idx, x) {
 }
 // 目的地に着いた
 function reach(S, i, at) {
-  const p = S.seats[i]; let v = S.bonus; if (p.char === 4) v = round(v * 1.15); if (S.eco > 0) v = round(v * 1.2); const x = S.back ? S.back[i] : 1; if (x > 1) v = round(v * x);
+  const p = S.seats[i]; let v = S.bonus; if (p.char === 4) v = round(v * 1.15); if (S.eco > 0) v = round(v * 1.2); if (bigHas(S, i, 'lift')) v = round(v * 1.3); const x = S.back ? S.back[i] : 1; if (x > 1) v = round(v * x);
   p.stat.dest++; p.stat.yd++; S.arrivals[at]++; S.out.push(x > 1 ? { e: 'arrive', s: i, node: at, v, x } : { e: 'arrive', s: i, node: at, v }); pay(S, i, v, 'dest');
   const d = dist(S, at), order = [0, 1, 2, 3].filter(k => k !== i).map(k => [d[S.seats[k].at] * 1000 + (1 - rand(S)) * 100, k]).sort((a, b) => b[0] - a[0]);
   S.tanuki = -1; for (const [, k] of order) if (setKing(S, k, -1)) break;   // いちばん遠い人から順に、つける相手をさがす（巨大化していたら、巨大なまま）
@@ -304,9 +329,9 @@ function arrive(S, at, path) {
   if (S.fest && S.fest.node === at && !S.fest.got[i]) { S.fest.got[i] = 1; const v = round(3000 * yf(S)); S.out.push({ e: 'festJoin', s: i, kind: S.fest.kind, node: at, v }); pay(S, i, v, 'gift'); gain(S, i, drawCard(S)); }
   if (n.type === 's' || n.type === 'v') { S.phase = 'shop'; S.out.push({ e: 'shop', s: i, node: at }); return; }   // 駅＝物件の買い物。カード売り場のマス＝カードの買い物
   if (S.traps[at]) {                                 // 影マス：1回ふむと消える
-    delete S.traps[at]; S.out.push({ e: 'trapHit', s: i, node: at }); if (!guard(S, i)) pay(S, i, -round(ri(S, 6, 16) * 100 * yf(S) * (p.char === 6 ? 0.5 : 1)), 'prank');
-  } else if (n.type === 'b') { const v = round(ri(S, 3, 12) * 100 * BLUE[month(S)] * payUp(S) * (S.eco > 0 ? 1.5 : 1) * (p.char === 1 ? 2 : 1)); p.stat.blue++; S.out.push({ e: 'blue', s: i }); pay(S, i, v, 'blue'); }
-  else if (n.type === 'r') { if (!guard(S, i)) { const v = round(ri(S, 2, 8) * 100 * RED[month(S)] * payUp(S) * (S.eco < 0 ? 1.5 : 1) * (p.char === 5 ? 0.25 : 1)); p.stat.red++; S.out.push({ e: 'red', s: i }); pay(S, i, -v, 'red'); } }
+    delete S.traps[at]; S.out.push({ e: 'trapHit', s: i, node: at }); if (!guard(S, i)) pay(S, i, -round(ri(S, 6, 16) * 100 * hurtUp(S) * halfOf(S, i)), 'prank');
+  } else if (n.type === 'b') { const v = round(ri(S, 3, 12) * 100 * BLUE[month(S)] * payUp(S) * (S.eco > 0 ? 1.5 : 1) * (p.char === 1 ? 2 : 1) * (bigHas(S, i, 'park') ? 2 : 1)); p.stat.blue++; S.out.push({ e: 'blue', s: i }); pay(S, i, v, 'blue'); }
+  else if (n.type === 'r') { if (bigHas(S, i, 'city')) S.out.push({ e: 'red', s: i, free: 1 }); else if (!guard(S, i)) { const v = round(ri(S, 2, 8) * 100 * RED[month(S)] * payUp(S) * (S.eco < 0 ? 1.5 : 1) * (p.char === 5 ? 0.25 : 1)); p.stat.red++; S.out.push({ e: 'red', s: i }); pay(S, i, -v, 'red'); } }
   else if (n.type === 'c') gain(S, i, drawCard(S));
   else if (n.type === 'q') { if (mystery(S, i, n)) return; }
   else if (n.type === 'g') { minigame(S, i); return; }
@@ -336,7 +361,7 @@ const TOWN = [
   [5, (S, i, p) => { const base = Math.max(round(500 * yf(S)), Math.min(round(Math.max(0, p.money) * 0.1), round(30000 * yf(S)))); if (rand(S) < 0.55) { note(S, i, '株で大もうけ', '買っていた株が、ぐんぐん上がりました。', { tone: 'good' }); pay(S, i, base, 'gift'); } else { note(S, i, '株で大ぞん', '買っていた株が、すとんと下がりました。', { tone: 'bad' }); pay(S, i, -round(base * 0.8), 'red'); } }],
   [4, (S, i) => { const l = props.filter(x => S.owner[x.id] === i && S.lv[x.id] < 2); if (!l.length) { note(S, i, 'テレビの取材がきた', '旅のようすが放送されて、出演料をもらいました。', { tone: 'good' }); pay(S, i, amt(S, 6, 12), 'gift'); return; } note(S, i, 'テレビの取材がきた', 'お店に行列ができて、1だん大きくなりました。', { tone: 'good' }); lvUp(S, i); }],
   [4, (S, i) => { note(S, i, 'スリにあった！', '人ごみで、お財布がかるくなっていました。', { tone: 'bad' }); if (!guard(S, i)) pay(S, i, -amt(S, 4, 10), 'red'); }],
-  [4, (S, i, p) => { note(S, i, '影っこのいたずら', '小さな影が、ポケットをごそごそ…', { tone: 'bad', art: 'king' }); if (guard(S, i)) return; if (p.cards.length) { const k = ri(S, 0, p.cards.length - 1), card = p.cards.splice(k, 1)[0]; S.out.push({ e: 'lose', s: i, card }); } else pay(S, i, -amt(S, 2, 6), 'red'); }],
+  [4, (S, i, p) => { note(S, i, '影っこのいたずら', '小さな影が、ポケットをごそごそ…', { tone: 'bad', art: 'king' }); if (guard(S, i)) return; if (p.cards.length) { const k = ri(S, 0, p.cards.length - 1), card = p.cards.splice(k, 1)[0]; S.out.push({ e: 'lose', s: i, card }); } else pay(S, i, -round(ri(S, 2, 6) * 100 * hurtUp(S)), 'red'); }],
   [3, (S, i) => { note(S, i, '青りんごの木の下で', 'きらきら光る、青りんごの精に出会いました。', { tone: 'good', art: 'fairy' }); giveFairy(S, i); }],
   [5, (S, i) => { note(S, i, '迷子の子を助けた', '町の人気者になって、お礼がとどきました。', { tone: 'good' }); pay(S, i, amt(S, 8, 18), 'gift'); }],
   [4, (S, i, p) => { note(S, i, 'タイムセールのチラシ', '次に買う物件1つが、半額になります。', { tone: 'good' }); p.half = true; }],
@@ -530,8 +555,9 @@ const GIANTX = 33, GIANT_N = 3, giants = S => S.cfg.v >= GIANTX;
 // 決まりの版が35からの旅：大あばれも、ふだんのいたずらも、大王がついている人だけに起きる（笠井さんの希望）。ほかの人のお金・場所・物件・カードには、いっさいさわらない。
 //   なくした物＝回転木馬（4人の場所の入れかえ）・まきぞえ・みんなが踏む影マス・ほかの3人へのばらまき。かわりに、本人の目がまわる「コーヒーカップ」を足した
 const OWNX = 35, ownly = S => S.cfg.v >= OWNX;
+const halfOf = (S, i) => (S.seats[i].char === 6 ? 0.5 : 1) * (bigHas(S, i, 'lab') ? 0.5 : 1);   // 大王のいたずらの出費：ケアロボットの特技と、ごきげん研究所の持ち主は半分
 function rampage(S) {
-  const i = S.turn, p = S.seats[i], half = p.char === 6 ? 0.5 : 1, y = yf(S), own = ownly(S), mine = props.filter(x => S.owner[x.id] === i), d = dist(S, S.dest); S.giant--; S.tanAge = 0;
+  const i = S.turn, p = S.seats[i], half = halfOf(S, i), y = hurtUp(S), own = ownly(S), mine = props.filter(x => S.owner[x.id] === i), d = dist(S, S.dest); S.giant--; S.tanAge = 0;
   const ev = (k, o) => S.out.push(Object.assign({ e: 'giant', s: i, k, left: S.giant }, o)), some = (l, n) => { const a = l.slice(), o = []; while (o.length < n && a.length) o.push(a.splice(ri(S, 0, a.length - 1), 1)[0]); return o; };
   const ACT = {
     drum: [3, () => true, () => { const hits = Array.from({ length: ri(S, 5, 8) }, () => round(ri(S, 4, 11) * 100 * y * half)), v = hits.reduce((a, b) => a + b, 0); ev('drum', { hits, v }); pay(S, i, -v, 'prank'); }],                       // 大太鼓：たたくたびに、お金がとんでいく
@@ -542,7 +568,7 @@ function rampage(S) {
     wheel: [2, () => !own && new Set(S.seats.map(q => q.at)).size > 1, () => { const at = S.seats.map(q => q.at), n = ri(S, 1, 3); S.seats.forEach((q, k) => { q.at = at[(k + n) % 4]; }); ev('wheel', { from: at, to: S.seats.map(q => q.at) }); }],   // 回転木馬：4人のいる場所が、ぐるっと入れかわる
     steps: [2, () => true, () => { if (own) { const v = round(ri(S, 12, 24) * 100 * y * half); ev('steps', { v }); pay(S, i, -v, 'prank'); return; } const dd = dist(S, p.at), l = some(nodes.filter(n => 'brcqg'.includes(n.type) && dd[n.id] >= 1 && dd[n.id] <= 8 && !S.traps[n.id]), 10); for (const n of l) S.traps[n.id] = 3; const v = round(ri(S, 8, 16) * 100 * y * half); ev('steps', { ids: l.map(n => n.id), v }); pay(S, i, -v, 'prank'); }],   // 足ぶみ：まわりが影マスだらけ
     leap: [2, () => d[p.at] < 40, () => { const l = stations.filter(s => s.id !== p.at).sort((a, b) => d[b.id] - d[a.id] || a.id - b.id).slice(0, 14), to = pickR(S, l).id; ev('leap', { to }); hop(S, i, to); }],   // 大ジャンプ：目的地からいちばん遠いあたりへ
-    quake: [2, () => mine.filter(x => S.lv[x.id] > 0).length >= 2, () => { const u = mine.filter(x => S.lv[x.id] > 0), l = some(u, Math.max(2, Math.ceil(u.length * 0.3))); for (const x of l) S.lv[x.id]--; ev('quake', { ids: l.map(x => x.id) }); }],   // 地ひびき：増築が1だんずつ下がる
+    quake: [2, () => mine.filter(x => frail(S, x.id)).length >= 2, () => { const u = mine.filter(x => frail(S, x.id)), l = some(u, Math.max(2, Math.ceil(u.length * 0.3))); for (const x of l) S.lv[x.id]--; ev('quake', { ids: l.map(x => x.id) }); }],   // 地ひびき：増築が1だんずつ下がる
   };
   if (nodes[p.at].dream && rand(S) < 0.4) ev('magic');   // 夢の国では、魔法の光にじゃまされる（回数は へる）
   else if (!guard(S, i)) {
@@ -557,7 +583,7 @@ function rampage(S) {
 //   変身するのは 10回に9回、そのうち 4割が ちび大王（巨大化の回数は 前とほぼ同じまま、ちび大王が ふえる）。ちびの間は、番の終わりごとに 小さなちょっかいを MINI_N 回だけ。お守りは使わない
 const MINIX = 34, MINI_N = 3, minis = S => S.cfg.v >= MINIX;
 function chibi(S) {
-  const i = S.turn, p = S.seats[i], half = p.char === 6 ? 0.5 : 1, y = yf(S), d = dist(S, S.dest); S.mini--; S.tanAge = 0;
+  const i = S.turn, p = S.seats[i], half = halfOf(S, i), y = hurtUp(S), d = dist(S, S.dest); S.mini--; S.tanAge = 0;
   const ev = (k, o) => S.out.push(Object.assign({ e: 'mini', s: i, k, left: S.mini }, o)), cost = (a, b) => round(ri(S, a, b) * 10 * y * half);
   const step2 = () => { const here = nodes[p.at], dd = dist(S, p.at); return here.cruise || here.type === 'a' ? [] : nodes.filter(n => n.type !== 'a' && !n.cruise && !n.dream === !here.dream && dd[n.id] === 2 && d[n.id] === d[p.at] - 2 && n.id !== S.dest && !S.traps[n.id]); };
   const ACT = {
@@ -573,25 +599,25 @@ function chibi(S) {
 }
 function prank(S) {                                  // ついている人の番の終わりに、いたずら
   const i = S.turn, p = S.seats[i]; if (S.tanuki !== i) return; if (S.giant) { rampage(S); return; } if (S.mini) { chibi(S); return; }
-  S.tanAge++; const ev = (k, o) => S.out.push(Object.assign({ e: 'prank', s: i, k }, o)), half = p.char === 6 ? 0.5 : 1;
+  S.tanAge++; const ev = (k, o) => S.out.push(Object.assign({ e: 'prank', s: i, k }, o)), half = halfOf(S, i);
   if (nodes[p.at].dream && rand(S) < 0.5) { ev('magic'); return; }   // 夢の国では、魔法の光にじゃまされる
   const big = S.tanAge >= 4 && rand(S) < (minis(S) ? 0.9 : 0.5), r = rand(S);
-  if (r < 0.1 && !big) { const v = amt(S, 3, 10); ev('gift', { v }); pay(S, i, v, 'gift'); return; }
+  if (r < 0.1 && !big) { const v = round(ri(S, 3, 10) * 100 * hurtUp(S)); ev('gift', { v }); pay(S, i, v, 'gift'); return; }
   if (big && minis(S) && rand(S) < 0.4) { S.mini = MINI_N; S.gdone = []; S.tanAge = 0; S.out.push({ e: 'miniOn', s: i, n: MINI_N }); return; }   // 巨大化……と思ったら、ぽんっと ちいさくなる
   if (big && giants(S)) { S.giant = GIANT_N; S.gdone = []; S.tanAge = 0; S.out.push({ e: 'giantOn', s: i, n: GIANT_N }); return; }   // 巨大化。大あばれは、次の番から
   if (guard(S, i)) return;
   p.stat.prank++;
   const mine = props.filter(x => S.owner[x.id] === i), d = dist(S, S.dest);
-  if (big) { const v = round(ri(S, 20, 45) * 100 * yf(S) * half); ev('big', { v }); pay(S, i, -v, 'prank'); S.tanAge = 0; return; }
+  if (big) { const v = round(ri(S, 20, 45) * 100 * hurtUp(S) * half); ev('big', { v }); pay(S, i, -v, 'prank'); S.tanAge = 0; return; }
   if (r < 0.24 && p.cards.length) { const k = ri(S, 0, p.cards.length - 1), card = p.cards.splice(k, 1)[0]; ev('card', { card }); return; }
   if (r < 0.36 && mine.length) { const x = pickR(S, mine), v = Math.floor(value(S, x.id) / 2); S.owner[x.id] = -1; S.lv[x.id] = 0; ev('sell', { id: x.id, v }); pay(S, i, v, 'sell'); return; }
   if (r < 0.46) { const l = stations.filter(s => d[s.id] >= 12 && s.id !== p.at); if (l.length) { const to = pickR(S, l).id; ev('blow', { to }); hop(S, i, to); return; } }
   if (r < 0.54 && ownly(S)) { if (!p.slow) { p.slow = true; ev('lace'); return; } }   // 決まり35から：影マス（だれでも踏む）のかわりに、くつひもを むすばれて、次の番は さいころが1か2
   else if (r < 0.54) { const l = nodes.filter(n => n.type !== 's' && n.type !== 'a' && n.type !== 'v' && d[n.id] >= 1 && d[n.id] <= 6 && !S.traps[n.id]), ids = []; for (let k = 0; k < 3 && l.length; k++) { const j = ri(S, 0, l.length - 1); ids.push(l.splice(j, 1)[0].id); } if (ids.length) { for (const id of ids) S.traps[id] = 3; ev('trap', { ids }); return; } }
-  if (r < 0.62 && p.money > 0) { const v = Math.max(10, Math.min(round(p.money * 0.1 * half), round(30000 * yf(S)))); ev('tax', { v }); pay(S, i, -v, 'prank'); return; }
-  if (r < 0.68) { const l = mine.filter(x => S.lv[x.id] > 0); if (l.length) { const x = pickR(S, l); S.lv[x.id]--; ev('lv', { id: x.id }); return; } }
-  if (r < 0.74) { const v = round(300 * yf(S)), mineV = round(1500 * yf(S) * half); ev('feast', ownly(S) ? { v: mineV, own: 1 } : { v: mineV }); if (ownly(S)) { pay(S, i, -mineV, 'prank'); return; } for (let k = 0; k < 4; k++) pay(S, k, k === i ? -mineV : -v, k === i ? 'prank' : 'give'); return; }
-  const v = round(ri(S, 3, 12) * 100 * yf(S) * half); ev('waste', { v, thing: ri(S, 0, 11) }); pay(S, i, -v, 'prank');
+  if (r < 0.62 && p.money > 0) { const v = Math.max(10, Math.min(round(p.money * 0.1 * half), round(30000 * hurtUp(S)))); ev('tax', { v }); pay(S, i, -v, 'prank'); return; }
+  if (r < 0.68) { const l = mine.filter(x => frail(S, x.id)); if (l.length) { const x = pickR(S, l); S.lv[x.id]--; ev('lv', { id: x.id }); return; } }
+  if (r < 0.74) { const v = round(300 * hurtUp(S)), mineV = round(1500 * hurtUp(S) * half); ev('feast', ownly(S) ? { v: mineV, own: 1 } : { v: mineV }); if (ownly(S)) { pay(S, i, -mineV, 'prank'); return; } for (let k = 0; k < 4; k++) pay(S, k, k === i ? -mineV : -v, k === i ? 'prank' : 'give'); return; }
+  const v = round(ri(S, 3, 12) * 100 * hurtUp(S) * half); ev('waste', { v, thing: ri(S, 0, 11) }); pay(S, i, -v, 'prank');
 }
 function fairyGift(S) {                              // ついている人の番の終わりに、おくりもの
   const i = S.turn, p = S.seats[i]; if (S.fairy !== i) return;
@@ -628,13 +654,14 @@ function closing(S) {
   const AW = [['ふくい名人', i => FUKUI.every(st => stations[st].props.some(q => S.owner[q] === i)) ? 1 : 0, 1, 20000], ['グルメ王', i => count(S, i, 'f'), 5, 3000], ['音楽プロデューサー', i => count(S, i, 'm'), 3, 4000], ['夢の国の王さま', i => count(S, i, 'd'), 3, 4000], ['ホテル王', i => count(S, i, 't'), 5, 3000],
     ['独占王', i => stations.reduce((a, s) => a + (mono(S, s.id) === i ? 1 : 0), 0), 2, 5000], ['旅の達人', i => S.seats[i].nst, 8, 3000], ['クルーズの達人', i => S.seats[i].sail, 3, 3000], ['到着王', i => S.seats[i].stat.yd, 2, 3000]];
   for (const [name, f, min, v] of AW) for (const i of top(f, min)) rows[i].aw.push([name, round(v * y)]);
+  for (const r of rows) { const v = bigDiv(S, r.s); if (v) r.aw.push(['大事業の配当', v]); }
   for (const r of rows) { const p = S.seats[r.s]; r.sum = r.inc + r.aw.reduce((a, x) => a + x[1], 0); p.money += r.sum; p.ok = false; p.boost = false; p.stat.yd = 0; }
   for (const r of rows) r.total = assets(S, r.s);
   S.log.push({ year: S.year, rows, eco: S.eco }); S.phase = 'settle'; S.out.push({ e: 'settle', year: S.year });
 }
 function afterSettle(S) {
   if (S.year >= S.cfg.years) { S.phase = 'over'; S.out.push({ e: 'over' }); return; }
-  S.year++; S.mi = 0; S.phase = 'turn'; S.turn = 0; const up0 = prizeUp(Object.assign({}, S, { year: S.year - 1 })); if (S.cfg.v >= PRIZEX) setInfl(S); S.bonus = bonusOf(S, dist(S, S.seats[0].at)[S.dest]); S.out.push(S.cfg.v >= PRIZEX ? { e: 'month', m: 4, year: S.year, up: Math.round(S.infl / up0 * 10) / 10, v: S.bonus } : { e: 'month', m: 4, year: S.year }); if (comeback(S) && S.year === S.cfg.years) lastYear(S); yearGift(S);
+  S.year++; S.mi = 0; S.phase = 'turn'; S.turn = 0; const up0 = prizeUp(Object.assign({}, S, { year: S.year - 1 })); if (S.cfg.v >= PRIZEX) setInfl(S); S.bonus = bonusOf(S, dist(S, S.seats[0].at)[S.dest]); S.out.push(S.cfg.v >= PRIZEX ? { e: 'month', m: 4, year: S.year, up: Math.round(S.infl / up0 * 10) / 10, v: S.bonus } : { e: 'month', m: 4, year: S.year }); if (comeback(S) && S.year === S.cfg.years) lastYear(S); yearGift(S); bigStart(S);
   const p = S.seats[0]; if (p.rest) { p.rest--; S.out.push({ e: 'rest', s: 0 }); advance(S); }
 }
 
@@ -677,8 +704,9 @@ function disaster(S, m) {
   for (let n = 0; n < 3; n++) {                      // だれにも関係のない場所を引いたら、引き直す（3回まで）
     at = pickR(S, D.at).split(' '); hit = props.filter(p => S.owner[p.id] >= 0 && (!D.cat || p.cat === D.cat) && at.includes(nodes[p.st].area)); here = [0, 1, 2, 3].filter(i => at.includes(nodes[S.seats[i].at].area)); if (hit.length || here.length) break;
   }
-  const cap = (i, v) => Math.min(round(v), Math.floor(Math.max(0, S.seats[i].money) * 0.2), round(20000 * yf(S))), cost = [0, 0, 0, 0]; for (const p of hit) cost[S.owner[p.id]] += p.price * D.rate; if (D.stay) for (const i of here) cost[i] += D.stay * yf(S);
-  const ch = cost.map((v, i) => [i, -cap(i, v)]).filter(x => x[1] < 0), up = hit.filter(p => S.lv[p.id] > 0), ids = []; for (let n = 0; n < (D.down || 0) && up.length; n++) { const p = up.splice(ri(S, 0, up.length - 1), 1)[0]; ids.push(p.id); S.lv[p.id]--; }
+  const cap = (i, v) => Math.min(round(v), Math.floor(Math.max(0, S.seats[i].money) * 0.2), round(20000 * hurtUp(S))), cost = [0, 0, 0, 0]; for (const p of hit) cost[S.owner[p.id]] += p.price * D.rate * hurtUp(S) / yf(S);   // 直す代金も、物価が上がった分だけ高くなる
+  if (D.stay) for (const i of here) cost[i] += D.stay * hurtUp(S);
+  const ch = cost.map((v, i) => [i, -cap(i, bigHas(S, i, 'lab') ? v / 2 : v)]).filter(x => x[1] < 0), up = hit.filter(p => frail(S, p.id)), ids = []; for (let n = 0; n < (D.down || 0) && up.length; n++) { const p = up.splice(ri(S, 0, up.length - 1), 1)[0]; ids.push(p.id); S.lv[p.id]--; }
   if (D.slow) for (const i of here) S.seats[i].slow = true;
   const go = []; if (D.blow) for (const i of here) { const c = stations.filter(s => at.includes(s.area) && s.id !== S.dest && s.id !== S.seats[i].at); go.push([i, pickR(S, c).id]); }
   S.out.push({ e: 'saigai', k, at, ch, ids, slow: D.slow ? here : [], go, here }); for (const [i, v] of ch) pay(S, i, v, 'news'); for (const [i, to] of go) hop(S, i, to);
@@ -789,6 +817,7 @@ function apply(S, ev) {
     if (k === 'r') { S.q++; goMove(S, throwDice(S, 1)); return true; }
     if (k === 'c') { if (!useCard(S, x, y)) return false; S.q++; return true; }
     if (k === 'x') { const v = fare(S, 'shin'); if (!nodes[p.at].shin || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); const d = throwDice(S, 1); S.dice = d; S.opts = shinOpts(S, p.at, d[0]); S.fly = 'shin'; S.phase = 'move'; S.out.push({ e: 'roll', s: i, dice: d, shin: true }); return true; }
+    if (k === 'j') { if (!bigPut(S, i, x)) return false; S.q++; return true; }   // 大事業に出資する（番はつづく）
     if (k === 'w') { if (!canBus(S, i)) return false; const to = busTo(S, p.at); S.q++; S.bus = 1; p.at = to; S.out.push({ e: 'fly', s: i, to, k: 'bus' }); if (to === S.dest) { S.dice = []; arrive(S, to, [to]); } return true; }
     if (k === 'f') { const v = fare(S, 'air'); if (!canFly(S, p.at) || p.money < v) return false; S.q++; pay(S, i, -v, 'fare'); goFly(S, flyTo(S, p.at), 'air'); return true; }
     return false;
@@ -800,7 +829,7 @@ function apply(S, ev) {
   if (S.phase === 'shop') {
     const pr = props[x];
     if (k === 'b') { if (!pr || pr.st !== p.at || S.owner[x] !== -1) return false; const cost = price(S, i, x); if (p.money < cost) return false; p.money -= cost; if (p.free && pr.price <= 100000) p.free = false; else if (p.half) p.half = false; S.owner[x] = i; S.q++; S.out.push({ e: 'buy', s: i, id: x, cost, mono: mono(S, p.at) === i }); return true; }
-    if (k === 'u') { if (!pr || pr.st !== p.at || S.owner[x] !== i || S.lv[x] >= 2) return false; const cost = upCost(S, i, x); if (p.money < cost) return false; p.money -= cost; p.reform = false; S.lv[x]++; p.stat.up++; S.q++; S.out.push({ e: 'up', s: i, id: x, cost, lv: S.lv[x] }); return true; }
+    if (k === 'u') { if (!pr || pr.st !== p.at || S.owner[x] !== i || S.lv[x] >= lvMax(S)) return false; const cost = upCost(S, i, x); if (p.money < cost) return false; p.money -= cost; if (S.lv[x] < 2) p.reform = false; S.lv[x]++; p.stat.up++; S.q++; S.out.push({ e: 'up', s: i, id: x, cost, lv: S.lv[x] }); return true; }
     if (k === 'B') { const c = CARDS[x]; if (!c || !shopCards(S, p.at).includes(x)) return false; const cost = cardPrice(S, i, x); if (p.money < cost || p.cards.length >= handMax(p)) return false; p.money -= cost; p.cards.push(x); S.q++; S.out.push({ e: 'bought', s: i, card: x, cost }); return true; }
     if (k === 's') { const at = p.cards.indexOf(x), gain = cardSell(x); if (!canShop(S, p.at) || at < 0 || !gain) return false; p.cards.splice(at, 1); p.money += gain; S.q++; S.out.push({ e: 'sold', s: i, card: x, gain }); return true; }   // 売るのは人だけ（コンピューターの考えは変えない＝前の版の旅も、同じように流し直せる）
     if (k === 'e') { S.q++; endTurn(S); return true; }
@@ -817,11 +846,13 @@ function apply(S, ev) {
 }
 
 // ---------- コンピューター ----------  level 0＝やさしい  1＝ふつう  2＝つよい
+const BIGKEEP = 8000;   // コンピューターが、大事業に出す前に手元にのこすお金（×物価）
 function think(S, i) {
   const p = S.seats[i], lv = p.away ? 1 : S.cfg.level, d = dist(S, S.dest), ev = (k, ...a) => [S.q, i, k, ...a], far = d[p.at], here = nodes[p.at];
   const others = [0, 1, 2, 3].filter(k => k !== i);
   if (S.phase === 'turn') {
     if (canBus(S, i) && d[busTo(S, p.at)] < far) return ev('w');   // 直行便で近くなるなら、まず わたる
+    const big = bigOn(S); if (big && p.bput !== S.year * 12 + S.mi) { const x = Math.min(big.cost - bigSum(big), Math.floor((p.money - BIGKEEP * prizeUp(S) * (lv ? 1 : 2)) * [0.25, 0.45, 0.6][lv] / 10) * 10); if (x >= Math.max(bigMin(big), big.cost * 0.01) || (x > 0 && x === big.cost - bigSum(big))) return ev('j', x); }
     if (!p.used && p.cards.length && (lv > 1 || luck(S, 'card') < (lv ? 0.65 : 0.15))) {
       const rich = others.slice().sort((a, b) => assets(S, b) - assets(S, a))[0], near = others.slice().sort((a, b) => d[S.seats[a].at] - d[S.seats[b].at])[0], nf = S.seats[near];
       const at = key => p.cards.indexOf(CI[key]), has = key => at(key) >= 0, air = airList(S).filter(a => a !== p.at).sort((a, b) => d[a] - d[b])[0];
@@ -894,6 +925,7 @@ function think(S, i) {
     if (lv > 0) {                                    // 買える物がなくなったら、増築する
       const up = st.props.filter(x => S.owner[x] === i && S.lv[x] < 2 && upCost(S, i, x) <= p.money - (lv === 2 ? 1500 : 4000)).sort((a, b) => props[b].rate - props[a].rate || a - b);
       if (up.length && !st.props.some(x => S.owner[x] === -1 && props[x].price <= p.money * 1.5)) return ev('u', up[0]);
+      if (lvMax(S) > 2) { const hi = st.props.filter(x => S.owner[x] === i && S.lv[x] >= 2 && S.lv[x] < 4 && upCost(S, i, x) <= p.money * [0, 0.35, 0.6][lv]).sort((a, b) => upCost(S, i, a) - upCost(S, i, b) || a - b); if (hi.length && !st.props.some(x => S.owner[x] === -1 && props[x].price <= p.money * 1.5)) return ev('u', hi[0]); }
       if (canShop(S, p.at) && p.cards.length < 4 && p.money > 12000) { const l = shopCards(S, p.at).filter(c => cardPrice(S, i, c) <= p.money / 4); if (l.length) return ev('B', l[Math.floor(luck(S, 'B' + p.cards.length) * l.length)]); }
     }
     return ev('e');
@@ -929,5 +961,5 @@ function auto(S) {
   const p = S.seats[S.turn]; return p.cpu || p.away ? think(S, S.turn) : null;
 }
 
-root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, routed, flyTo, ways, giants, minis, ownly, seasonal, canBus, busTo, comeback, duelOpen, DUP, QUIZ, VS, TURN, DIS, touches, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
+root.TETSU = { start, apply, auto, upgrade, live, shinExact, airSq, canFly, airList, canShop, routed, flyTo, ways, giants, minis, ownly, seasonal, canBus, busTo, comeback, lvMax, BIG, bigOn, bigSum, bigHas, bigMin, bigDiv, stake, duelOpen, DUP, QUIZ, VS, TURN, DIS, touches, think, options, tide, CARDS, CI, HAND, SKILL, STAMP_AT, CLUB, CLUB_NAME, clubLv, ISLE, FUKUI, fmt, assets, worth, value, income, yieldOf, rank, mono, price, upCost, cardPrice, cardSell, fare, shopCards, handMax, month, count, lvMul, sprint };
 })(typeof window !== 'undefined' ? window : globalThis);
